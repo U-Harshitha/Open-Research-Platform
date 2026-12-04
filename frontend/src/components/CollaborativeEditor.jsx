@@ -42,6 +42,12 @@ const CollaborativeEditor = forwardRef(function CollaborativeEditor(
   const saveTimeoutRef = useRef(null);
   const titleTimeoutRef = useRef(null);
   const lastLocalContent = useRef(initialContent);
+  // What the server holds (or will, once our in-flight save lands). A snapshot
+  // only carries a collaborator's edit when its content differs from this —
+  // snapshots also fire for other fields (references, style, title) and when
+  // our own save's timestamp resolves, and those must never roll back typing.
+  const serverContent = useRef(initialContent);
+  const pendingContent = useRef(null);
   const ext = useEditorExtensions({ quillRef, mode, readOnly, references, citationStyle, mentionables, onCite, onCreateMention, onMentionClick });
 
   // Let the workspace insert AI drafts at the cursor.
@@ -123,10 +129,15 @@ const CollaborativeEditor = forwardRef(function CollaborativeEditor(
       (snap) => {
         if (!snap.exists()) return;
         const data = snap.data();
-        if (typeof data.content === 'string' && data.content !== lastLocalContent.current && !snap.metadata.hasPendingWrites) {
-          lastLocalContent.current = data.content;
-          setContent(data.content);
-          onContentChange?.(data.content, 'remote');
+        if (typeof data.content === 'string' && data.content !== serverContent.current && !snap.metadata.hasPendingWrites) {
+          serverContent.current = data.content;
+          // Someone else changed the text. Unsaved local typing wins (it is
+          // saved right after, as before); otherwise take their version.
+          if (pendingContent.current == null && data.content !== lastLocalContent.current) {
+            lastLocalContent.current = data.content;
+            setContent(data.content);
+            onContentChange?.(data.content, 'remote');
+          }
         }
         if (data.title && document.activeElement?.id !== 'doc-title') setDocumentTitle(data.title);
         if (data.updatedAt?.toDate) setLastSaved(data.updatedAt.toDate());
@@ -197,6 +208,10 @@ const CollaborativeEditor = forwardRef(function CollaborativeEditor(
     async (updates) => {
       try {
         setIsSaving(true);
+        if (typeof updates.content === 'string') {
+          serverContent.current = updates.content;
+          if (pendingContent.current === updates.content) pendingContent.current = null;
+        }
         await updateProject(user, documentId, updates);
         setLastSaved(new Date());
       } catch (error) {
@@ -215,6 +230,7 @@ const CollaborativeEditor = forwardRef(function CollaborativeEditor(
       setContent(next);
       if (source !== 'user') return;
       lastLocalContent.current = next;
+      pendingContent.current = next;
       onContentChange?.(next, 'user');
       clearTimeout(saveTimeoutRef.current);
       saveTimeoutRef.current = setTimeout(() => save({ content: next }), 1500);
@@ -234,8 +250,13 @@ const CollaborativeEditor = forwardRef(function CollaborativeEditor(
     () => () => {
       clearTimeout(saveTimeoutRef.current);
       clearTimeout(titleTimeoutRef.current);
+      // Leaving the draft (or switching projects) mid-debounce: save now, don't drop it.
+      if (pendingContent.current != null) {
+        updateProject(user, documentId, { content: pendingContent.current }).catch((e) => console.error('Final save failed', e));
+        pendingContent.current = null;
+      }
     },
-    []
+    [] // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   const handleSelectionChange = useCallback((range) => {

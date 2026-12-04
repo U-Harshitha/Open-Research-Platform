@@ -121,6 +121,10 @@ export default function useEditorExtensions({ quillRef, mode, readOnly, referenc
       return h && h <= level;
     });
     const end = next ? quill.getIndex(next) : quill.getLength() - 1;
+    // The section is regenerated. If it holds more than a list (citations,
+    // tables, figures, maths), that's someone's writing — ask first.
+    const hasWriting = end > start && quill.getContents(start, end - start).ops.some((op) => typeof op.insert === 'object');
+    if (hasWriting && !window.confirm('The References section contains citations, tables, figures or equations. Replace everything under that heading with the bibliography?')) return false;
     if (end > start) quill.deleteText(start, end - start, 'user');
     quill.insertText(start, '\n', 'user');
     quill.formatLine(start, 1, { header: false, list: false }, 'user');
