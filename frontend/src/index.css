@@ -299,6 +299,81 @@ html.mode-switching body * {
   }
 }
 
+/* Editor blocks: citations, mentions, tables, figures (also on public pages) */
+.ql-editor,
+.manuscript-read {
+  counter-reset: orn-fig orn-tab;
+}
+.ql-cite {
+  color: rgb(var(--accent));
+  font-family: 'IBM Plex Sans', system-ui, sans-serif;
+  font-size: 0.82em;
+  padding: 0 0.1em;
+  border-radius: 3px;
+  cursor: default;
+}
+.ql-cite:hover { background: rgb(var(--accent-soft)); }
+.ql-mention {
+  color: rgb(var(--accent-strong));
+  border-bottom: 1.5px dotted rgb(var(--accent) / 0.6);
+  cursor: pointer;
+}
+.ql-mention:hover { background: rgb(var(--accent-soft)); }
+.ql-table-block,
+.ql-figure-block {
+  margin: 1.6rem 0;
+  padding: 0.6rem;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: border-color 0.2s;
+}
+.manuscript-read .ql-table-block,
+.manuscript-read .ql-figure-block,
+.is-readonly .ql-table-block,
+.is-readonly .ql-figure-block { cursor: default; }
+.ql-editor .ql-table-block:hover,
+.ql-editor .ql-figure-block:hover { border-color: rgb(var(--rule)); }
+.ql-table-block table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: 'IBM Plex Sans', system-ui, sans-serif;
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+.ql-table-block th,
+.ql-table-block td {
+  padding: 0.35rem 0.6rem;
+  text-align: left;
+  border-bottom: 1px solid rgb(var(--rule));
+}
+.ql-table-block th { border-bottom: 1.5px solid rgb(var(--ink)); font-weight: 600; }
+.ql-table-block tr:first-child td,
+.ql-table-block tr:first-child th { border-top: 1.5px solid rgb(var(--ink)); }
+.ql-table-block figcaption,
+.ql-figure-block figcaption {
+  font-family: 'IBM Plex Sans', system-ui, sans-serif;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: rgb(var(--ink-2));
+}
+.ql-table-block figcaption { margin-bottom: 0.5rem; }
+.ql-figure-block figcaption { margin-top: 0.5rem; }
+.ql-table-block figcaption::before { counter-increment: orn-tab; content: 'Table ' counter(orn-tab) '. '; font-weight: 600; color: rgb(var(--ink)); }
+.ql-figure-block figcaption::before { counter-increment: orn-fig; content: 'Figure ' counter(orn-fig) '. '; font-weight: 600; color: rgb(var(--ink)); }
+.ql-figure-block img { display: block; max-width: 100%; margin: 0 auto; border-radius: 3px; }
+.ql-figure-empty { padding: 2rem; text-align: center; color: rgb(var(--ink-3)); background: rgb(var(--sunken)); border-radius: 4px; }
+.ql-snow .ql-editor .ql-formula,
+.manuscript-read .ql-formula { padding: 0 0.15em; }
+.manuscript .ql-snow .ql-tooltip { z-index: 20; border-radius: 8px; box-shadow: 0 10px 24px -12px rgb(24 27 33 / 0.35); }
+.manuscript.is-readonly .ql-editor { cursor: default; }
+
+/* Focus mode: just the page */
+.focus-mode .manuscript .ql-toolbar.ql-snow { opacity: 0; transition: opacity 0.3s; }
+.focus-mode .manuscript .ql-toolbar.ql-snow:hover,
+.focus-mode .manuscript:focus-within .ql-toolbar.ql-snow:hover { opacity: 1; }
+.focus-mode .manuscript .ql-editor { box-shadow: none; border-color: transparent; }
+
 /* Loading dots */
 .loading-dot {
   animation: loadingDot 1.4s ease-in-out infinite both;

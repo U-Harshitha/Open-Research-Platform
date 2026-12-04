@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, BarChart3, Globe2, Inbox as InboxIcon, Lock, LogOut, Menu, MessageCircle, Paperclip, Plus, Sparkles, X } from 'lucide-react';
+import { Archive, ArrowLeft, BarChart3, BookMarked, BookUser, ChevronDown, Globe2, History, Inbox as InboxIcon, LayoutGrid, Lock, LogOut, Menu, MessageCircle, Paperclip, PenLine, Plus, Sparkles, UserPlus, X } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import { useAuth, displayNameOf } from '../context/AuthContext.jsx';
 import { MODES, modeOfProject } from '../data/modes.js';
@@ -20,13 +20,31 @@ import Avatar from '../components/ui/Avatar.jsx';
 import StageMeter from '../components/ui/StageMeter.jsx';
 import { DisciplineDot } from '../components/ui/DisciplineTag.jsx';
 import { XrayIconButton } from '../components/xray/XrayButton.jsx';
+import ShareDialog from '../components/workspace/ShareDialog.jsx';
+import ProjectMenu from '../components/workspace/ProjectMenu.jsx';
+import VersionsPanel from '../components/workspace/VersionsPanel.jsx';
+import { ROLES, canComment, canEdit, roleOf } from '../lib/collab.js';
+import ReferencesPanel, { mergeRefs } from '../components/workspace/ReferencesPanel.jsx';
+import { fromOpenAlex } from '../lib/citations.js';
+import { manuscriptStats } from '../lib/format.js';
+import { addWords } from '../lib/writing.js';
+import WritingGoals from '../components/workspace/WritingGoals.jsx';
+import SceneBoard from '../components/workspace/SceneBoard.jsx';
+import WikiPanel, { newEntry } from '../components/workspace/WikiPanel.jsx';
 
-const PANELS = [
+const ALL_PANELS = [
   { id: 'assistant', label: 'Assistant', icon: Sparkles },
   { id: 'chat', label: 'Chat', icon: MessageCircle },
+  { id: 'references', label: 'References', icon: BookMarked, only: 'research' },
+  { id: 'wiki', label: 'Wiki', icon: BookUser, only: 'stories' },
+  { id: 'history', label: 'History', icon: History },
   { id: 'materials', label: 'Materials', icon: Paperclip },
   { id: 'insights', label: 'Insights', icon: BarChart3 },
 ];
+const panelsFor = (mode) => ALL_PANELS.filter((p) => !p.only || p.only === mode);
+
+// Reference ids in order of appearance, read from the saved HTML.
+const citedOrderOf = (html = '') => [...html.matchAll(/class="ql-cite"[^>]*data-ref="([^"]*)"|data-ref="([^"]*)"[^>]*class="ql-cite"/g)].flatMap((m) => (m[1] ?? m[2] ?? '').split(',').filter(Boolean));
 
 export default function Workspace({ inbox = false }) {
   const { docId } = useParams();
@@ -38,6 +56,14 @@ export default function Workspace({ inbox = false }) {
   const [panel, setPanel] = useState(params.get('panel'));
   const [drawer, setDrawer] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
+  const [view, setView] = useState('write');
+  const [focus, setFocus] = useState(false);
+  const [wikiFocus, setWikiFocus] = useState(null);
+  const wordsRef = useRef({});
+  const suppressCount = useRef(false);
+  const pendingScene = useRef(null);
   const [liveContent, setLiveContent] = useState('');
   const editorRef = useRef(null);
 
@@ -52,6 +78,55 @@ export default function Workspace({ inbox = false }) {
   }, [docId]);
 
   const active = useMemo(() => projects?.find((p) => p.id === docId) || null, [projects, docId]);
+  const myRole = active && user ? roleOf(active, user.uid) : null;
+  const editable = active && user ? canEdit(active, user.uid) : false;
+  const pmode = active ? modeOfProject(active) : mode;
+  const PANELS = panelsFor(pmode);
+  const citedOrder = useMemo(() => citedOrderOf(liveContent), [liveContent]);
+
+  useEffect(() => {
+    setView('write');
+    setWikiFocus(null);
+  }, [docId]);
+  useEffect(() => {
+    if (active && wordsRef.current[active.id] == null) wordsRef.current[active.id] = manuscriptStats(active.content || '').words;
+  }, [active?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!focus) return undefined;
+    const k = (e) => e.key === 'Escape' && setFocus(false);
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [focus]);
+  // Scene board → draft: wait for the editor to mount, then jump.
+  useEffect(() => {
+    if (view !== 'write' || !pendingScene.current) return undefined;
+    const t = setTimeout(() => {
+      const title = pendingScene.current;
+      pendingScene.current = null;
+      if (!editorRef.current?.goToHeading(title)) toast(`Added “${title}” as a heading at the end of the draft`);
+    }, 350);
+    return () => clearTimeout(t);
+  }, [view]);
+
+  // Live content + daily word goal: only your own typing (and dictation) counts.
+  const onLive = (html, source) => {
+    setLiveContent(html);
+    if (!active) return;
+    const n = manuscriptStats(html).words;
+    const prev = wordsRef.current[active.id];
+    wordsRef.current[active.id] = n;
+    if (source !== 'user' || !editable || suppressCount.current) {
+      suppressCount.current = false;
+      return;
+    }
+    const d = n - (prev ?? n);
+    if (d > 0 && d <= 300) addWords(user, d);
+  };
+  const quietly = (fn) => {
+    suppressCount.current = true;
+    fn();
+    setTimeout(() => (suppressCount.current = false), 400);
+  };
 
   useEffect(() => {
     if (active) setLiveContent(active.content || '');
@@ -85,9 +160,9 @@ export default function Workspace({ inbox = false }) {
   const togglePanel = (id) => setPanel((p) => (p === id ? null : id));
 
   return (
-    <div className="flex h-[100dvh] flex-col bg-paper">
+    <div className={`flex h-[100dvh] flex-col bg-paper ${focus ? 'focus-mode' : ''}`}>
       {/* Top bar */}
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-rule bg-surface px-3 sm:px-4">
+      <header className={`flex h-14 shrink-0 items-center gap-3 border-b border-rule bg-surface px-3 sm:px-4 ${focus ? 'hidden' : ''}`}>
         <button className="icon-btn lg:hidden" onClick={() => setDrawer(true)} aria-label="Projects">
           <Menu className="h-5 w-5" />
         </button>
@@ -123,7 +198,7 @@ export default function Workspace({ inbox = false }) {
         {/* Projects rail */}
         {drawer && <div className="fixed inset-0 z-30 bg-ink/30 lg:hidden" onClick={() => setDrawer(false)} />}
         <aside
-          className={`fixed inset-y-0 left-0 z-40 flex w-72 flex-col border-r border-rule bg-surface transition-transform lg:static lg:z-0 lg:w-64 lg:translate-x-0 ${drawer ? 'translate-x-0' : '-translate-x-full'}`}
+          className={`fixed inset-y-0 left-0 z-40 flex w-72 flex-col border-r border-rule bg-surface transition-transform lg:static lg:z-0 lg:w-64 lg:translate-x-0 ${drawer ? 'translate-x-0' : '-translate-x-full'} ${focus ? 'lg:hidden' : ''}`}
         >
           <Link
             to="/workspace/inbox"
@@ -141,7 +216,7 @@ export default function Workspace({ inbox = false }) {
           <nav className="flex-1 overflow-y-auto px-2 pb-4">
             {projects === null && <p className="px-2 py-6 text-sm text-ink-3">Loading…</p>}
             {projects?.length === 0 && <p className="px-2 py-6 text-sm text-ink-3">No projects yet.</p>}
-            {projects?.map((p) => (
+            {projects?.filter((p) => !p.archived || p.id === docId).map((p) => (
               <Link
                 key={p.id}
                 to={`/workspace/${p.id}`}
@@ -150,6 +225,9 @@ export default function Workspace({ inbox = false }) {
                 <span className="flex items-center gap-1.5">
                   {(p.disciplines || []).slice(0, 3).map((d) => <DisciplineDot key={d} id={d} className="h-1.5 w-1.5" />)}
                   <span className="truncate text-sm font-medium">{p.title || 'Untitled'}</span>
+                  {p.createdBy !== user.uid && !isLocalId(p.id) && (
+                    <span className="ml-auto shrink-0 rounded-full bg-sunken px-1.5 text-[0.6rem] text-ink-3" title="Shared with you">{ROLES[roleOf(p, user.uid)]?.label}</span>
+                  )}
                 </span>
                 <span className="mt-1 flex items-center justify-between">
                   <StageMeter stage={p.stage || MODES[modeOfProject(p)].stages[0].id} showLabel={false} />
@@ -157,6 +235,17 @@ export default function Workspace({ inbox = false }) {
                 </span>
               </Link>
             ))}
+            {projects?.some((p) => p.archived) && (
+              <div className="mt-3 border-t border-rule pt-2">
+                <button onClick={() => setShowArchived(!showArchived)} className="flex w-full items-center gap-1.5 px-3 py-1.5 text-xs text-ink-3 hover:text-ink" aria-expanded={showArchived}>
+                  <Archive className="h-3.5 w-3.5" /> Archived ({projects.filter((p) => p.archived).length})
+                  <ChevronDown className={`ml-auto h-3.5 w-3.5 transition-transform ${showArchived ? 'rotate-180' : ''}`} />
+                </button>
+                {showArchived && projects.filter((p) => p.archived && p.id !== docId).map((p) => (
+                  <Link key={p.id} to={`/workspace/${p.id}`} className="block truncate rounded-lg px-3 py-1.5 text-sm text-ink-2 hover:bg-sunken/60">{p.title || 'Untitled'}</Link>
+                ))}
+              </div>
+            )}
           </nav>
           <div className="border-t border-rule p-3 text-sm">
             <p className="truncate px-1 font-medium">{displayNameOf(user)}</p>
@@ -181,22 +270,70 @@ export default function Workspace({ inbox = false }) {
               <Link to="/workspace" className="btn-secondary mt-6">Back to workspace</Link>
             </div>
           )}
-          {active && (
+          {active && active.archived && (
+            <p className="flex items-center gap-2 border-b border-rule bg-mark/30 px-6 py-2 text-xs text-ink-2"><Archive className="h-3.5 w-3.5" /> Archived — hidden from your list and from Explore. Unarchive it from the ⋯ menu.</p>
+          )}
+          {active && view === 'board' && pmode === 'stories' && (
+            <div className="flex h-full min-h-0 flex-col">
+              <div className="flex flex-wrap items-center gap-3 border-b border-rule bg-paper px-4 py-3 sm:px-8">
+                <p className="font-serif text-2xl">{active.title}</p>
+                <ViewToggle view={view} onChange={setView} />
+              </div>
+              <div className="min-h-0 flex-1">
+                <SceneBoard
+                  project={active}
+                  user={user}
+                  editable={editable}
+                  characters={(active.wiki || []).filter((w) => w.kind === 'character').map((w) => w.name)}
+                  onOpenScene={(title) => {
+                    pendingScene.current = title;
+                    setView('write');
+                  }}
+                />
+              </div>
+            </div>
+          )}
+          {active && (view === 'write' || pmode !== 'stories') && (
             <CollaborativeEditor
-              key={active.id}
+              key={`${active.id}:${editable}:${pmode}`}
+              mode={pmode}
+              references={active.references || []}
+              citationStyle={active.citationStyle || 'apa'}
+              onCite={() => setPanel('references')}
+              mentionables={pmode === 'stories' ? active.wiki || [] : null}
+              onCreateMention={async (name) => {
+                const e = newEntry(name);
+                await updateProject(user, active.id, { wiki: [...(active.wiki || []), e] });
+                return e;
+              }}
+              onMentionClick={(id) => {
+                setWikiFocus(id);
+                setPanel('wiki');
+              }}
+              readOnly={!editable}
+              canCommentHere={canComment(active, user.uid)}
+              roleLabel={ROLES[myRole]?.label.toLowerCase()}
+              headerActions={
+                <>
+                  <button onClick={() => setShareOpen(true)} className="btn-secondary btn-sm ml-1" title="Share and invite"><UserPlus className="h-3.5 w-3.5" /> Share</button>
+                  <ProjectMenu project={active} user={user} onShare={() => setShareOpen(true)} />
+                </>
+              }
               ref={editorRef}
               documentId={active.id}
               user={user}
               initialContent={active.content || ''}
               title={active.title}
               placeholder={MODES[modeOfProject(active)].copy.editorPlaceholder}
-              onContentChange={setLiveContent}
+              onContentChange={onLive}
               showComments={panel === 'comments'}
               onToggleComments={() => togglePanel('comments')}
               toolbarSlot={
                 <>
-                  <MetaControls project={active} onChange={setMeta} />
-                  <Dictation onText={(t) => editorRef.current?.insertText(t)} />
+                  {pmode === 'stories' && <ViewToggle view={view} onChange={setView} />}
+                  {editable && <MetaControls project={active} onChange={setMeta} />}
+                  {editable && <Dictation onText={(t) => editorRef.current?.insertText(t)} />}
+                  {editable && <WritingGoals user={user} focus={focus} onFocus={setFocus} />}
                 </>
               }
             />
@@ -204,21 +341,73 @@ export default function Workspace({ inbox = false }) {
         </main>
 
         {/* Right panel */}
-        {active && panel && panel !== 'comments' && (
+        {active && panel && panel !== 'comments' && !focus && PANELS.some((p) => p.id === panel) && (
           <aside className="flex w-full max-w-[22rem] shrink-0 flex-col border-l border-rule bg-surface max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-40 max-lg:shadow-lift">
             <div className="flex h-12 items-center justify-between border-b border-rule px-4">
               <p className="text-sm font-medium">{PANELS.find((p) => p.id === panel)?.label}</p>
               <button onClick={() => setPanel(null)} className="icon-btn h-7 w-7" aria-label="Close panel"><X className="h-4 w-4" /></button>
             </div>
             <div className="min-h-0 flex-1">
-              {panel === 'assistant' && <AssistantPanel mode={modeOfProject(active)} content={liveContent} onInsert={(html) => editorRef.current?.insertHtml(html)} />}
+              {panel === 'assistant' && (
+                <AssistantPanel
+                  mode={pmode}
+                  content={liveContent}
+                  onInsert={(html) => (editable ? quietly(() => editorRef.current?.insertHtml(html)) : toast('You have read-only access to this draft.'))}
+                  onCitePaper={
+                    editable && pmode === 'research'
+                      ? async (paper) => {
+                          const ref = fromOpenAlex({ ...paper, authors: (paper.authors || []).filter((a) => a !== 'et al.') });
+                          const { list } = mergeRefs(active.references || [], [ref]);
+                          const kept = list.find((r) => (ref.doi && r.doi === ref.doi) || r.title === ref.title) || ref;
+                          await updateProject(user, active.id, { references: list });
+                          setTimeout(() => editorRef.current?.insertCitation([kept.id]), 150);
+                        }
+                      : null
+                  }
+                />
+              )}
+              {panel === 'wiki' && (
+                <WikiPanel
+                  project={active}
+                  user={user}
+                  editable={editable}
+                  content={liveContent}
+                  focusId={wikiFocus}
+                  onInsertMention={(entry) => (view === 'write' ? editorRef.current?.insertMention(entry) : toast('Switch to Write to mention it in the draft'))}
+                />
+              )}
+              {panel === 'references' && (
+                <ReferencesPanel
+                  project={active}
+                  user={user}
+                  editable={editable}
+                  citedOrder={citedOrder}
+                  onCite={(ids) => editorRef.current?.insertCitation(ids)}
+                  onUpdateBibliography={() => {
+                    quietly(() => editorRef.current?.updateBibliography() && toast.success('Bibliography updated under “References”'));
+                  }}
+                />
+              )}
+              {panel === 'history' && (
+                <VersionsPanel
+                  project={active}
+                  user={user}
+                  content={liveContent}
+                  title={active.title}
+                  editable={editable}
+                  stories={modeOfProject(active) === 'stories'}
+                  onRestore={(html) => quietly(() => editorRef.current?.replaceHtml(html))}
+                />
+              )}
               {panel === 'chat' && <ChatPanel project={active} user={user} />}
-              {panel === 'materials' && <MaterialsPanel project={active} user={user} types={MODES[modeOfProject(active)].materials} onUpload={() => setUploadOpen(true)} />}
+              {panel === 'materials' && <MaterialsPanel project={active} user={user} readOnly={!editable} types={MODES[modeOfProject(active)].materials} onUpload={() => setUploadOpen(true)} />}
               {panel === 'insights' && <InsightsPanel project={active} content={liveContent} />}
             </div>
           </aside>
         )}
       </div>
+
+      {shareOpen && active && <ShareDialog project={active} user={user} onClose={() => setShareOpen(false)} />}
 
       {uploadOpen && active && !isLocalId(active.id) && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/40 p-4" onMouseDown={(e) => e.target === e.currentTarget && setUploadOpen(false)}>
@@ -265,7 +454,7 @@ function MetaControls({ project, onChange }) {
 function Dashboard({ user, projects }) {
   const navigate = useNavigate();
   const { mode, m } = useMode();
-  const recent = (projects || []).slice(0, 5);
+  const recent = (projects || []).filter((p) => !p.archived).slice(0, 5);
   const quickStart = async (t) => {
     const { id } = await createProject(user, { title: t.sections.length === 0 ? 'Untitled' : `New ${t.name.toLowerCase()}`, template: t.id, content: t.content, mode, stage: m.stages[0].id });
     navigate(`/workspace/${id}`);
@@ -339,5 +528,17 @@ function Splash() {
     <div className="flex min-h-screen items-center justify-center bg-paper">
       <LogoMark className="h-10 w-10 animate-pulse" />
     </div>
+  );
+}
+
+function ViewToggle({ view, onChange }) {
+  return (
+    <span className="inline-flex rounded-full border border-rule bg-surface p-0.5 text-xs" role="group" aria-label="View">
+      {[['write', PenLine, 'Write'], ['board', LayoutGrid, 'Board']].map(([id, Icon, label]) => (
+        <button key={id} onClick={() => onChange(id)} aria-pressed={view === id} className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 ${view === id ? 'bg-ink text-paper' : 'text-ink-2'}`}>
+          <Icon className="h-3 w-3" /> {label}
+        </button>
+      ))}
+    </span>
   );
 }

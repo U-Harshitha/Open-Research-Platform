@@ -36,7 +36,7 @@ async function call(endpoint, body) {
   return data;
 }
 
-export default function AssistantPanel({ content, onInsert, mode: projectMode = 'research' }) {
+export default function AssistantPanel({ content, onInsert, onCitePaper, mode: projectMode = 'research' }) {
   const MODES = TOOLS[projectMode] || TOOLS.research;
   const stories = projectMode === 'stories';
   const [mode, setMode] = useState('search');
@@ -159,9 +159,15 @@ export default function AssistantPanel({ content, onInsert, mode: projectMode = 
                         {[p.authors?.join(', '), p.year, p.venue].filter(Boolean).join(' · ')}
                         {p.cited_by > 0 && <> · cited {p.cited_by.toLocaleString()}×</>}
                       </p>
-                      <button onClick={() => onInsert(referenceHtml(p))} className="ml-6 mt-2 text-xs font-medium text-accent hover:underline">
-                        Insert reference
-                      </button>
+                      {onCitePaper && p.kind !== 'book' ? (
+                        <button onClick={() => onCitePaper(p)} className="ml-6 mt-2 text-xs font-medium text-accent hover:underline">
+                          Cite — add to references and cite here
+                        </button>
+                      ) : (
+                        <button onClick={() => onInsert(referenceHtml(p))} className="ml-6 mt-2 text-xs font-medium text-accent hover:underline">
+                          Insert reference
+                        </button>
+                      )}
                     </li>
                   ))}
                 </ol>

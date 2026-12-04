@@ -19,7 +19,7 @@ export function AvatarStack({ people, max = 4 }) {
   return (
     <span className="flex -space-x-2">
       {people.slice(0, max).map((p) => (
-        <Avatar key={p.handle || p.name} name={p.name} field={p.fields?.[0]} size="h-6 w-6 text-[0.6rem]" ring />
+        <Avatar key={p.handle || p.name} name={p.name} photo={p.photo} field={p.fields?.[0]} size="h-6 w-6 text-[0.6rem]" ring />
       ))}
     </span>
   );

@@ -5,6 +5,8 @@ import { useMode } from '../context/ModeContext.jsx';
 import Cover from '../components/ui/Cover.jsx';
 import StageMeter from '../components/ui/StageMeter.jsx';
 import Reveal from '../components/motion/Reveal.jsx';
+import usePublicProjects from '../lib/usePublicProjects.js';
+import usePageMeta from '../lib/usePageMeta.js';
 import ProjectCard from '../components/ui/ProjectCard.jsx';
 import DisciplineTag from '../components/ui/DisciplineTag.jsx';
 import SampleNotice from '../components/ui/SampleNotice.jsx';
@@ -17,10 +19,13 @@ const SORTS = {
 };
 
 export default function Explore() {
-  const { m } = useMode();
+  const { mode, m } = useMode();
   const DISCIPLINES = m.fields;
   const STAGES = m.stages;
-  const PROJECTS = m.projects;
+  const live = usePublicProjects(mode);
+  const [samples, setSamples] = useState(true);
+  const PROJECTS = samples ? [...live, ...m.projects] : live;
+  usePageMeta({ title: `Explore ${m.nouns} · ${m.brand}`, description: m.copy.exploreIntro });
   const [view, setView] = useState('list');
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState(params.get('q') || '');
@@ -43,7 +48,7 @@ export default function Explore() {
       if (stage && p.stage !== stage) return false;
       if (seeking && p.seeking.length === 0) return false;
       if (!needle) return true;
-      return [p.title, p.question, ...p.keywords, ...p.abstract].join(' ').toLowerCase().includes(needle);
+      return [p.title, p.question, ...(p.keywords || []), ...(p.abstract || [])].join(' ').toLowerCase().includes(needle);
     }).sort(SORTS[sort]?.fn || SORTS.updated.fn);
   }, [q, field, stage, seeking, sort, PROJECTS]);
 
@@ -101,6 +106,11 @@ export default function Explore() {
             <input type="checkbox" checked={seeking} onChange={(e) => set('seeking', e.target.checked ? '1' : null)} className="h-4 w-4 rounded border-rule accent-[rgb(var(--signal))]" />
             Seeking collaborators
           </label>
+          <label className="flex cursor-pointer items-center gap-2.5 text-sm text-ink-2">
+            <input type="checkbox" checked={samples} onChange={(e) => setSamples(e.target.checked)} className="h-4 w-4 rounded border-rule accent-[rgb(var(--accent))]" />
+            Include sample {m.nouns}
+          </label>
+          <p className="text-xs text-ink-3">{live.length} live {live.length === 1 ? m.noun : m.nouns} published so far.</p>
         </aside>
 
         <div>
@@ -131,7 +141,7 @@ export default function Explore() {
             </select>
             </span>
           </div>
-          <SampleNotice className="mb-6" />
+          {samples && <SampleNotice className="mb-6" />}
           {results.length ? (
             view === 'list' ? (
               results.map((p, i) => <Reveal key={p.slug} delay={i}><ProjectCard project={p} variant="row" /></Reveal>)

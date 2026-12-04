@@ -35,6 +35,12 @@ const writeLocal = (docs) => {
 };
 
 export const isLocalId = (id) => typeof id === 'string' && id.startsWith('local-');
+
+export const memberCard = (user, role) => ({
+  name: user.displayName || user.email?.split('@')[0] || (user.isAnonymous ? 'Guest' : 'Member'),
+  photo: user.photoURL || null,
+  role,
+});
 const useLocal = (user) => !db || !user || user.isDemo;
 
 export async function createProject(user, data) {
@@ -52,6 +58,10 @@ export async function createProject(user, data) {
     isPublic: !!data.isPublic,
     createdBy: user.uid,
     collaborators: [user.uid],
+    editors: [user.uid],
+    roles: { [user.uid]: 'owner' },
+    members: { [user.uid]: memberCard(user, 'owner') },
+    archived: false,
     assets: [],
     version: 1,
     lastEditedBy: user.uid,
@@ -132,6 +142,10 @@ export function subscribeToProjects(user, callback) {
 }
 
 export const getLocalProject = (id) => readLocal().find((d) => d.id === id) || null;
+
+export function deleteLocalProject(id) {
+  writeLocal(readLocal().filter((d) => d.id !== id));
+}
 
 export function toMillis(v) {
   if (!v) return Date.now();

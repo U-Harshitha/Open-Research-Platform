@@ -16,6 +16,8 @@ from typing import Any, Dict, List, Optional
 import requests
 from flask import Blueprint, jsonify, request
 
+from guard import BudgetExceeded, cached, openalex_budget, openalex_cost
+
 logger = logging.getLogger(__name__)
 sources_bp = Blueprint('sources', __name__)
 
@@ -36,24 +38,34 @@ WORK_FIELDS = (
 )
 
 
-def _get(url: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def _fetch(url: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     res = requests.get(url, params=params or {}, headers=HEADERS, timeout=TIMEOUT)
     res.raise_for_status()
     return res.json()
 
 
+def _get(url: str, params: Optional[Dict[str, Any]] = None, ttl: float = 6 * 3600) -> Dict[str, Any]:
+    """Cached GET for keyless sources (Open Library, Gutendex, Datamuse)."""
+    return cached(url, params, ttl, lambda: _fetch(url, params))
+
+
 def _fail(e: Exception, what: str):
+    if isinstance(e, BudgetExceeded):
+        return jsonify({'success': False, 'error': 'Today’s free search allowance is used up. It resets at midnight UTC.'}), 503
     logger.error(f"{what} failed: {e}")
     return jsonify({'success': False, 'error': f'{what} is unavailable right now'}), 502
 
 
 # --------------------------------------------------------------- OpenAlex
 
-def _openalex(path: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def _openalex(path: str, params: Optional[Dict[str, Any]] = None, ttl: float = 6 * 3600) -> Dict[str, Any]:
+    """Cached, budgeted OpenAlex GET. Cache hits cost nothing."""
     params = dict(params or {})
+    cost = openalex_cost(path, params)
     if os.getenv('OPENALEX_API_KEY'):
         params['api_key'] = os.getenv('OPENALEX_API_KEY')
-    return _get(f"{OPENALEX_URL}{path}", params)
+    url = f"{OPENALEX_URL}{path}"
+    return cached(url, params, ttl, lambda: _fetch(url, params), on_miss=lambda: openalex_budget.charge(cost))
 
 
 def _short_id(value: Optional[str]) -> Optional[str]:
@@ -133,6 +145,13 @@ def _titles_for(ids: List[str], limit: int) -> List[Dict[str, Any]]:
     ids = [_short_id(i) for i in ids if i][:limit]
     if not ids:
         return []
+    try:
+        return _titles_for_ids(ids, limit)
+    except BudgetExceeded:
+        return []  # the paper itself still shows; related lists come back tomorrow
+
+
+def _titles_for_ids(ids: List[str], limit: int) -> List[Dict[str, Any]]:
     data = _openalex('/works', {
         'filter': f"ids.openalex:{'|'.join(ids)}",
         'per_page': limit,
@@ -160,6 +179,23 @@ def scholar_work(work_id: str):
         return _fail(e, 'OpenAlex work lookup')
 
 
+@sources_bp.route('/api/scholar/doi', methods=['GET'])
+def scholar_doi():
+    """Look a work up by DOI (a single-entity lookup, free on OpenAlex)."""
+    import re
+    doi = re.sub(r'^(https?://(dx\.)?doi\.org/|doi:)', '', request.args.get('doi', '').strip(), flags=re.I)
+    if not re.match(r'^10\.\d{4,9}/\S+$', doi):
+        return jsonify({'success': False, 'error': 'That doesn’t look like a DOI (10.xxxx/…)'}), 400
+    try:
+        return jsonify({'success': True, 'work': shape_work(_openalex(f"/works/doi:{doi}"), 0)})
+    except requests.HTTPError as e:
+        if e.response is not None and e.response.status_code == 404:
+            return jsonify({'success': False, 'error': 'No work with that DOI on OpenAlex'}), 404
+        return _fail(e, 'DOI lookup')
+    except Exception as e:
+        return _fail(e, 'DOI lookup')
+
+
 @sources_bp.route('/api/scholar/works/<work_id>/cited-by', methods=['GET'])
 def scholar_cited_by(work_id: str):
     """Works citing this one, newest first. ?since=YYYY-MM-DD for alerts."""
@@ -169,7 +205,7 @@ def scholar_cited_by(work_id: str):
     try:
         data = _openalex('/works', {
             'filter': ','.join(filters), 'sort': 'publication_date:desc', 'per_page': 15, 'select': WORK_FIELDS,
-        })
+        }, ttl=3600)
         return jsonify({
             'success': True,
             'count': (data.get('meta') or {}).get('count', 0),
@@ -189,7 +225,7 @@ def scholar_trend():
     try:
         data = _openalex('/works', {
             'search': q, 'filter': f"publication_year:{this_year - 24}-{this_year}", 'group_by': 'publication_year',
-        })
+        }, ttl=24 * 3600)
         years = sorted(
             [{'year': int(g['key']), 'count': g['count']} for g in data.get('group_by', []) if str(g.get('key', '')).isdigit()],
             key=lambda g: g['year'],
@@ -229,9 +265,12 @@ def scholar_authors():
 def scholar_author(author_id: str):
     try:
         a = _openalex(f"/authors/{author_id}")
-        works = _openalex('/works', {
-            'filter': f"author.id:{author_id}", 'sort': 'cited_by_count:desc', 'per_page': 10, 'select': WORK_FIELDS,
-        })
+        try:
+            works = _openalex('/works', {
+                'filter': f"author.id:{author_id}", 'sort': 'cited_by_count:desc', 'per_page': 10, 'select': WORK_FIELDS,
+            })
+        except BudgetExceeded:
+            works = {'results': []}
         profile = shape_author(a)
         profile['top_works'] = [shape_work(w) for w in works.get('results', [])]
         profile['counts_by_year'] = sorted(

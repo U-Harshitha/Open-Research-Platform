@@ -13,6 +13,8 @@ import Guides, { Guide } from './pages/Guides.jsx';
 import Profile from './pages/Profile.jsx';
 import NewProject from './pages/NewProject.jsx';
 import NotFound from './pages/NotFound.jsx';
+import Join from './pages/Join.jsx';
+import OgCard from './pages/OgCard.jsx';
 
 // Library calls the scholarly / book APIs; it loads on demand.
 const Library = lazy(() => import('./pages/Library.jsx'));
@@ -61,8 +63,10 @@ export default function App() {
             <Route path="u/:handle" element={<Profile />} />
             <Route path="new" element={<NewProject />} />
             <Route path="library" element={<Library />} />
+            <Route path="join/:token" element={<Join />} />
             <Route path="*" element={<NotFound />} />
           </Route>
+          <Route path="og-card/:slug" element={<OgCard />} />
           <Route path="workspace" element={<Workspace />} />
           <Route path="workspace/inbox" element={<Workspace inbox />} />
           <Route path="workspace/:docId" element={<Workspace />} />

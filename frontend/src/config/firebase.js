@@ -1,6 +1,6 @@
 import { initializeApp } from 'firebase/app';
-import { getFirestore } from 'firebase/firestore';
-import { getAuth } from 'firebase/auth';
+import { connectFirestoreEmulator, getFirestore } from 'firebase/firestore';
+import { connectAuthEmulator, getAuth } from 'firebase/auth';
 import { getStorage } from 'firebase/storage';
 
 // Firebase web config. These values are public identifiers (not secrets);
@@ -21,5 +21,12 @@ const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app);
 export const auth = getAuth(app);
 export const storage = getStorage(app);
+
+// Local testing against the Firebase emulators (never on in production builds
+// unless VITE_FIREBASE_EMULATORS=1 is set at build time).
+if (env.VITE_FIREBASE_EMULATORS === '1') {
+  connectAuthEmulator(auth, `http://${env.VITE_EMULATOR_HOST || '127.0.0.1'}:9099`, { disableWarnings: true });
+  connectFirestoreEmulator(db, env.VITE_EMULATOR_HOST || '127.0.0.1', 8080);
+}
 
 export default app;

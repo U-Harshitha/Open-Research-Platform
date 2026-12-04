@@ -24,13 +24,17 @@ logger = logging.getLogger(__name__)
 # Initialize Flask app
 app = Flask(__name__)
 
-from sources import sources_bp, openlibrary_books
+from sources import sources_bp, openlibrary_books, _openalex
+from guard import BudgetExceeded, cache, check_rate_limit, openalex_budget
+from share import share_bp
 
 # Configure CORS
 allowed_origins = [o.strip().rstrip('/') for o in os.getenv('ALLOWED_ORIGINS', 'http://localhost:3000').split(',') if o.strip()]
 CORS(app, origins=allowed_origins, supports_credentials=True)
 
 app.register_blueprint(sources_bp)
+app.register_blueprint(share_bp)
+app.before_request(check_rate_limit)
 
 # Initialize Firebase Admin SDK
 def initialize_firebase():
@@ -149,12 +153,9 @@ def openalex_search(query: str, limit: int = 8) -> List[Dict[str, Any]]:
         'per_page': limit,
         'select': 'id,doi,display_name,publication_year,authorships,primary_location,cited_by_count,abstract_inverted_index',
     }
-    if os.getenv('OPENALEX_API_KEY'):
-        params['api_key'] = os.getenv('OPENALEX_API_KEY')
-    res = requests.get(f"{OPENALEX_URL}/works", params=params, timeout=20)
-    res.raise_for_status()
+    data = _openalex('/works', params)
     papers = []
-    for i, w in enumerate(res.json().get('results', []), start=1):
+    for i, w in enumerate(data.get('results', []), start=1):
         authors = [a.get('author', {}).get('display_name') for a in (w.get('authorships') or [])]
         authors = [a for a in authors if a]
         source = ((w.get('primary_location') or {}).get('source') or {}).get('display_name')
@@ -232,6 +233,8 @@ def health_check():
             'openalex': True
         },
         'provider': getattr(model, 'provider', None),
+        'cache': cache.stats(),
+        'openalex_budget': openalex_budget.stats(),
         'model': getattr(model, 'model_name', None)
     })
 
@@ -254,6 +257,8 @@ def grounded_search():
 
     try:
         papers = openalex_search(query)
+    except BudgetExceeded:
+        return jsonify({'success': False, 'error': 'Today’s free search allowance is used up. It resets at midnight UTC.'}), 503
     except Exception as e:
         logger.error(f"OpenAlex error: {e}")
         papers = []

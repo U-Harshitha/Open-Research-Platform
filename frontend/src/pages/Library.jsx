@@ -6,6 +6,8 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { getSource, sourceErrorText } from '../lib/sources.js';
 import { isWatching, toggleWatch } from '../lib/watchlist.js';
 import { subscribeToProjects, updateProject } from '../lib/projects.js';
+import { fromOpenAlex } from '../lib/citations.js';
+import { mergeRefs } from '../components/workspace/ReferencesPanel.jsx';
 import PageHeader from '../components/ui/PageHeader.jsx';
 import BarChart from '../components/ui/BarChart.jsx';
 import { CoverArt } from '../components/ui/Cover.jsx';
@@ -250,8 +252,12 @@ function WorkDrawer({ id, onClose, onOpenWork, onOpenAuthor, canGoBack, onBack }
     if (!p) return;
     const asset = { id: Date.now().toString(), type: 'paper', title: w.title, url: w.url, description: authorLine(w), addedAt: new Date().toISOString(), addedBy: user.uid };
     try {
-      await updateProject(user, p.id, { assets: [...(p.assets || []), asset] });
-      toast.success(`Added to “${p.title}”`);
+      const updates = { assets: [...(p.assets || []), asset] };
+      if ((p.mode || 'research') === 'research') {
+        updates.references = mergeRefs(p.references || [], [fromOpenAlex({ ...w, authors: w.authors })]).list;
+      }
+      await updateProject(user, p.id, updates);
+      toast.success(`Added to “${p.title}”${updates.references ? ' (materials and references)' : ''}`);
     } catch {
       toast.error('Could not add it');
     }

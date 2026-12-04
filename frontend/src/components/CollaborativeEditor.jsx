@@ -13,34 +13,19 @@ import {
   where,
   orderBy,
 } from 'firebase/firestore';
-import { Check, Download, Link2, Loader2, MessageSquare, X } from 'lucide-react';
+import { Check, Download, Loader2, MessageSquare, X } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import { db } from '../services/firebase.js';
 import { isLocalId, updateProject } from '../lib/projects.js';
 import Avatar from './ui/Avatar.jsx';
-
-const QUILL_MODULES = {
-  toolbar: {
-    container: [
-      [{ header: [1, 2, 3, false] }],
-      ['bold', 'italic', 'underline', 'strike'],
-      [{ list: 'ordered' }, { list: 'bullet' }],
-      ['blockquote', 'code-block'],
-      [{ script: 'sub' }, { script: 'super' }],
-      ['link', 'image'],
-      ['clean'],
-    ],
-  },
-  history: { delay: 1000, maxStack: 200, userOnly: true },
-};
-
-const QUILL_FORMATS = [
-  'header', 'bold', 'italic', 'underline', 'strike', 'list', 'bullet',
-  'blockquote', 'code-block', 'script', 'link', 'image',
-];
+import useEditorExtensions from './editor/useEditorExtensions.jsx';
 
 const CollaborativeEditor = forwardRef(function CollaborativeEditor(
-  { documentId, user, onContentChange, initialContent = '', title = 'Untitled', onTitleChange, showComments, onToggleComments, toolbarSlot, placeholder },
+  {
+    documentId, user, onContentChange, initialContent = '', title = 'Untitled', onTitleChange, showComments, onToggleComments,
+    toolbarSlot, placeholder, readOnly = false, canCommentHere = true, headerActions, roleLabel,
+    mode = 'research', references, citationStyle, mentionables, onCite, onCreateMention, onMentionClick,
+  },
   ref
 ) {
   const local = isLocalId(documentId) || !db || user?.isDemo;
@@ -57,6 +42,13 @@ const CollaborativeEditor = forwardRef(function CollaborativeEditor(
   const saveTimeoutRef = useRef(null);
   const titleTimeoutRef = useRef(null);
   const lastLocalContent = useRef(initialContent);
+  // What the server holds (or will, once our in-flight save lands). A snapshot
+  // only carries a collaborator's edit when its content differs from this —
+  // snapshots also fire for other fields (references, style, title) and when
+  // our own save's timestamp resolves, and those must never roll back typing.
+  const serverContent = useRef(initialContent);
+  const pendingContent = useRef(null);
+  const ext = useEditorExtensions({ quillRef, mode, readOnly, references, citationStyle, mentionables, onCite, onCreateMention, onMentionClick });
 
   // Let the workspace insert AI drafts at the cursor.
   useImperativeHandle(ref, () => ({
@@ -89,6 +81,43 @@ const CollaborativeEditor = forwardRef(function CollaborativeEditor(
       quill.setSelection(index + chunk.length, 0, 'silent');
     },
     getText: () => quillRef.current?.getEditor().getText() || '',
+    // Restore a version: replace everything, as a user edit (so it autosaves).
+    replaceHtml(html) {
+      const quill = quillRef.current?.getEditor();
+      if (!quill) return;
+      quill.setContents(quill.clipboard.convert(html || ''), 'user');
+    },
+    getQuill: () => quillRef.current?.getEditor() || null,
+    insertCitation: (ids) => ext.api.insertCitation(ids),
+    insertMention(entry) {
+      const quill = quillRef.current?.getEditor();
+      if (!quill || !entry) return;
+      const range = quill.getSelection(true);
+      const index = range ? range.index : quill.getLength() - 1;
+      quill.insertEmbed(index, 'mention', { id: entry.id, name: entry.name }, 'user');
+      quill.insertText(index + 1, ' ', 'user');
+      quill.setSelection(index + 2, 0, 'silent');
+    },
+    // Jump to a heading by its text (scene board → draft); add it at the end if missing.
+    goToHeading(text) {
+      const quill = quillRef.current?.getEditor();
+      if (!quill) return false;
+      const want = text.trim().toLowerCase();
+      const line = quill.getLines().find((l) => l.formats?.().header && l.domNode.textContent.trim().toLowerCase() === want);
+      if (line) {
+        quill.setSelection(quill.getIndex(line) + line.length() - 1, 0, 'user');
+        line.domNode.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        return true;
+      }
+      const end = quill.getLength() - 1;
+      quill.insertText(end, `\n${text.trim()}`, 'user');
+      quill.formatLine(end + 1, 1, 'header', 3, 'user');
+      quill.setSelection(quill.getLength() - 1, 0, 'user');
+      quill.root.lastElementChild?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      return false;
+    },
+    updateBibliography: () => ext.api.updateBibliography(),
+    getCitedOrder: () => ext.api.getCitedOrder(),
   }));
 
   // xray:echo
@@ -100,10 +129,15 @@ const CollaborativeEditor = forwardRef(function CollaborativeEditor(
       (snap) => {
         if (!snap.exists()) return;
         const data = snap.data();
-        if (typeof data.content === 'string' && data.content !== lastLocalContent.current && !snap.metadata.hasPendingWrites) {
-          lastLocalContent.current = data.content;
-          setContent(data.content);
-          onContentChange?.(data.content);
+        if (typeof data.content === 'string' && data.content !== serverContent.current && !snap.metadata.hasPendingWrites) {
+          serverContent.current = data.content;
+          // Someone else changed the text. Unsaved local typing wins (it is
+          // saved right after, as before); otherwise take their version.
+          if (pendingContent.current == null && data.content !== lastLocalContent.current) {
+            lastLocalContent.current = data.content;
+            setContent(data.content);
+            onContentChange?.(data.content, 'remote');
+          }
         }
         if (data.title && document.activeElement?.id !== 'doc-title') setDocumentTitle(data.title);
         if (data.updatedAt?.toDate) setLastSaved(data.updatedAt.toDate());
@@ -174,6 +208,10 @@ const CollaborativeEditor = forwardRef(function CollaborativeEditor(
     async (updates) => {
       try {
         setIsSaving(true);
+        if (typeof updates.content === 'string') {
+          serverContent.current = updates.content;
+          if (pendingContent.current === updates.content) pendingContent.current = null;
+        }
         await updateProject(user, documentId, updates);
         setLastSaved(new Date());
       } catch (error) {
@@ -192,7 +230,8 @@ const CollaborativeEditor = forwardRef(function CollaborativeEditor(
       setContent(next);
       if (source !== 'user') return;
       lastLocalContent.current = next;
-      onContentChange?.(next);
+      pendingContent.current = next;
+      onContentChange?.(next, 'user');
       clearTimeout(saveTimeoutRef.current);
       saveTimeoutRef.current = setTimeout(() => save({ content: next }), 1500);
     },
@@ -211,8 +250,13 @@ const CollaborativeEditor = forwardRef(function CollaborativeEditor(
     () => () => {
       clearTimeout(saveTimeoutRef.current);
       clearTimeout(titleTimeoutRef.current);
+      // Leaving the draft (or switching projects) mid-debounce: save now, don't drop it.
+      if (pendingContent.current != null) {
+        updateProject(user, documentId, { content: pendingContent.current }).catch((e) => console.error('Final save failed', e));
+        pendingContent.current = null;
+      }
     },
-    []
+    [] // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   const handleSelectionChange = useCallback((range) => {
@@ -279,7 +323,8 @@ const CollaborativeEditor = forwardRef(function CollaborativeEditor(
               id="doc-title"
               type="text"
               value={documentTitle}
-              onChange={(e) => handleTitleChange(e.target.value)}
+              onChange={(e) => !readOnly && handleTitleChange(e.target.value)}
+              readOnly={readOnly}
               className="min-w-0 flex-1 rounded bg-transparent font-serif text-2xl font-medium tracking-tight text-ink placeholder:text-ink-3 focus:outline-none sm:text-[1.7rem]"
               placeholder="Untitled"
               aria-label="Project title"
@@ -308,30 +353,25 @@ const CollaborativeEditor = forwardRef(function CollaborativeEditor(
               <button onClick={exportDocument} className="icon-btn" title="Export as HTML">
                 <Download className="h-4 w-4" />
               </button>
-              <button
-                onClick={() => navigator.clipboard.writeText(window.location.href).then(() => toast.success('Link copied'))}
-                className="icon-btn"
-                title="Copy link"
-              >
-                <Link2 className="h-4 w-4" />
-              </button>
+              {headerActions}
             </div>
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
-            <span className="inline-flex items-center gap-1.5 font-mono text-2xs uppercase tracking-[0.12em] text-ink-3">{status}</span>
+            <span className="inline-flex items-center gap-1.5 font-mono text-2xs uppercase tracking-[0.12em] text-ink-3">{readOnly ? `Read only · ${roleLabel || 'viewer'}` : status}</span>
             {toolbarSlot}
           </div>
         </div>
 
-        <div className="manuscript min-h-0 flex-1 overflow-y-auto">
+        <div className={`manuscript min-h-0 flex-1 overflow-y-auto ${readOnly ? 'is-readonly' : ''}`}>
           <ReactQuill
             ref={quillRef}
             theme="snow"
             value={content}
             onChange={handleContentChange}
             onChangeSelection={handleSelectionChange}
-            modules={QUILL_MODULES}
-            formats={QUILL_FORMATS}
+            modules={ext.modules}
+            formats={ext.formats}
+            readOnly={readOnly}
             placeholder={placeholder || 'Start writing…'}
           />
         </div>
@@ -343,6 +383,7 @@ const CollaborativeEditor = forwardRef(function CollaborativeEditor(
             <p className="text-sm font-medium">Comments <span className="font-mono text-2xs text-ink-3">{comments.length}</span></p>
             <button onClick={onToggleComments} className="icon-btn" aria-label="Close comments"><X className="h-4 w-4" /></button>
           </div>
+          {canCommentHere ? (
           <div className="border-b border-rule p-4">
             {selectedText && (
               <p className="mb-2 rounded-md bg-mark/40 px-2 py-1.5 font-serif text-sm italic text-ink-2">
@@ -359,6 +400,9 @@ const CollaborativeEditor = forwardRef(function CollaborativeEditor(
               Comment
             </button>
           </div>
+          ) : (
+            <p className="border-b border-rule p-4 text-xs text-ink-3">You can read comments. Ask the owner for comment access to add your own.</p>
+          )}
           <div className="flex-1 overflow-y-auto p-4">
             {comments.length === 0 ? (
               <p className="py-8 text-center text-sm text-ink-3">{local ? 'Comments sync once you sign in with an account.' : 'No open comments.'}</p>
@@ -387,6 +431,7 @@ const CollaborativeEditor = forwardRef(function CollaborativeEditor(
           </div>
         </aside>
       )}
+      {ext.ui}
     </div>
   );
 });
