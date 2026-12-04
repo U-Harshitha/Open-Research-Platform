@@ -38,6 +38,10 @@ references. To use Gemini anyway, set `GEMINI_API_KEY` instead of `GROQ_API_KEY`
 
 Every push to `main` redeploys whichever service changed (`buildFilter` in `render.yaml`).
 
+The API caches OpenAlex and story-source responses, limits each visitor (per IP) to a fair number of
+AI, dictation and search requests a minute, and stops OpenAlex searches for the day before the free
+$1 allowance runs out (cached results keep working). `/api/health` shows cache and budget numbers.
+
 The API is on Render's free plan, so it sleeps after ~15 minutes idle. The workspace pings it
 when the assistant panel opens; the first AI request after a quiet spell can take up to a minute.
 
@@ -53,14 +57,34 @@ In the [Firebase console](https://console.firebase.google.com/project/research-e
 - **Authentication → Sign-in method**: enable **Google** and **Email/Password**.
   Enable **Anonymous** too if you want “Try it as a guest” to create real accounts
   (otherwise guests get a local demo session saved in their browser).
-- Deploy the database rules and indexes from this repo (again after this update — project chat
-  needs the new `messages` rule and index):
-  ```bash
-  npx firebase-tools deploy --only firestore:rules,firestore:indexes --project research-e9734
-  ```
+- Deploy the database rules and indexes from this repo — **again after every update that changes
+  `firestore.rules` or `firestore.indexes.json`** (the sharing/roles update does: invites, threads,
+  reviews, join requests and versions all need new rules and indexes). Either:
+  - from any machine with the repo checked out:
+    ```bash
+    npx firebase-tools deploy --only firestore:rules,firestore:indexes --project research-e9734
+    ```
+  - or by hand: **Firestore → Rules**, paste the whole of `firestore.rules`, **Publish**; then
+    **Firestore → Indexes → Composite → Add index** for each entry in `firestore.indexes.json`
+    (or just use the app: when a query needs a missing index, the browser console prints a link
+    that creates it in one click).
+  Before publishing rule changes you can run the rule tests: `cd tests/firestore && npm install && npm test`.
 
 ## 4. Portfolio
 Merge the portfolio PR that adds the `/research` rewrites to `vercel.json`. Vercel redeploys on merge.
+
+### Link previews
+Pasting a link into LinkedIn, Slack, X, WhatsApp or Discord shows a card with the page's title,
+description and image:
+- Public pages (Explore, guides, sample projects…) are **prerendered** at build time with their own
+  tags (`frontend/scripts/prerender.mjs`), plus `sitemap.xml` and `robots.txt`.
+- Real projects are created after the build, so the portfolio sends link-preview **bots** (matched by
+  user agent) to the API's `/share/...` endpoint, which reads the public project from Firestore and
+  fills in its title and question. Private projects get the generic card. People are unaffected.
+- Share images live in `frontend/public/og/`. After changing sample projects, regenerate them with
+  `npm run og` (needs a build and Playwright).
+
+Check a card with <https://www.opengraph.xyz> or LinkedIn's Post Inspector.
 
 ## Check it
 - `https://open-research-nexus-api.onrender.com/api/health` → `"provider": "groq"`
@@ -74,11 +98,15 @@ Merge the portfolio PR that adds the `/research` rewrites to `vercel.json`. Verc
 | static | `VITE_BASE_PATH` | Sub-path the app lives under (default `/research/`) |
 | static | `VITE_API_URL` | API URL; Render fills in the API's service name automatically |
 | static | `VITE_PORTFOLIO_URL` | “Back to the portfolio” links |
+| static | `VITE_PUBLIC_SITE_URL` | Public address used in canonical URLs, share cards and the sitemap |
 | api | `GROQ_API_KEY` | Secret, entered in Render |
 | api | `GROQ_MODEL` | Default `openai/gpt-oss-120b`; any Groq chat model ID works |
 | api | `OPENALEX_API_KEY` | Secret, entered in Render |
 | api | `GEMINI_API_KEY`, `GEMINI_MODEL` | Optional alternative to Groq |
 | api | `ALLOWED_ORIGINS` | Browser origins allowed by CORS |
+| api | `OPENALEX_DAILY_BUDGET` | Daily OpenAlex spend cap in units of $0.001 (default 900 of the free 1,000) |
+| api | `STATIC_SITE_URL`, `PUBLIC_SITE_URL` | Where `/share/...` reads built pages from, and the address it links to |
+| api | `FIREBASE_PROJECT_ID` | Project whose public documents `/share/p/<id>` reads (default `research-e9734`) |
 | api | `FIREBASE_*` | Optional; only used to log searches |
 
 ## Alternative: Firebase Hosting

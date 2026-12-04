@@ -6,24 +6,30 @@ A real-time research collaboration platform built with React, Python Flask and F
 
 ## ✨ Features
 
-### AI-Powered Research Tools
-- **Smart Search**: Find academic papers and research with AI assistance
-- **Writing Completion**: AI-powered writing assistance and content generation
-- **Document Analysis**: Intelligent analysis of research documents
-- **Plagiarism Detection**: Advanced plagiarism checking capabilities
+### Writing together
+- **Live co-editing** with presence, comments and a chat room per project
+- **Share links with roles** — editor, commenter or viewer; change or remove people any time
+- **Versions** — save a labelled snapshot, compare any two word by word, restore
+- **Archive or delete** projects (delete asks you to type the title)
+- **Updates inbox** — chat, comments, join requests, new versions of projects you follow, new citations
 
-### Real-Time Collaboration
-- **Live Document Editing**: Collaborative editing with presence indicators
-- **Real-time Sync**: Instant synchronization across all collaborators
-- **Comment System**: Threaded comments and discussions
-- **User Presence**: See who's online and actively editing
+### For research
+- **Reference manager** — add by DOI, import BibTeX/RIS (Zotero, Mendeley, EndNote), cite in the text,
+  APA / MLA / Chicago / IEEE, one-click bibliography, export .bib/.ris
+- **Maths, tables and figures** — LaTeX equations (KaTeX), tables and figures with automatic numbering and captions
+- **OpenAlex library** — real papers, authors, citation trends; AI assistant on Groq's free tier
 
-### Document Management
-- **File Upload**: Drag-and-drop file upload with Firebase Storage
-- **Version Control**: Document versioning and change tracking
-- **Asset Management**: Link research papers, datasets, and resources
-- **Cross-Platform**: Works seamlessly across devices
+### For stories
+- **Scene board** — chapters as columns, drag scenes between them, filter by POV or status, jump into the draft
+- **Character & world wiki** — `@mention` entries in the draft, hover cards, a relationship map
+- **Writing goals** — daily word goal, streaks, sprint timer and a distraction-free focus mode
 
+### In the open
+- **Explore** lists real public projects (plus labelled samples); follow them, ask questions in threads,
+  write reviews (optionally anonymous), offer to help on open calls
+- **Link previews and SEO** — every public page has its own title, description and share image;
+  sitemap.xml and robots.txt are generated at build time
+- **Backend guard rails** — response caching, per-IP rate limits and a daily OpenAlex budget
 
 ## 🚀 Getting Started
 
@@ -123,6 +129,7 @@ and the Flask API, and the portfolio's Vercel rewrites serve it at
 | `/research/guides` | Short guides for first-time research writers |
 | `/research/u/:handle` | Researcher profile |
 | `/research/new` | Start a project from a template |
+| `/research/join/:token` | Accept a share link |
 | `/research/workspace` | Editor with real-time sync, comments, per-project chat, dictation, AI assistant, materials and insights |
 | `/research/workspace/inbox` | Mail-style Updates: chat, comments and new citations of watched papers |
 
@@ -132,5 +139,14 @@ and **Stories** (fiction, poetry and memoir: genres, drafts, beta notes, remixes
 Same engine and accounts; each mode has its own vocabulary, templates, sample content and theme.
 Opening a project switches to its mode. `?mode=stories` in any URL selects it too.
 
-Explore, project, collaborate and profile pages currently show clearly labelled **sample data**
-(`frontend/src/data/samples.js`) until public projects are queried from Firestore.
+Explore, Collaborate and project pages show real public projects from Firestore, alongside
+clearly labelled **sample data** (`frontend/src/data/samples.js`) that visitors can switch off.
+
+## 🧪 Tests
+
+- **Security rules**: `cd tests/firestore && npm install && npm test` runs 55 checks of
+  `firestore.rules` (roles, invites, threads, reviews, requests, versions, chat) against the
+  Firestore emulator. Needs Java.
+- **Emulator mode for the app**: build with `VITE_FIREBASE_EMULATORS=1 VITE_FIREBASE_PROJECT_ID=demo-orn`
+  and run `firebase emulators:start --only auth,firestore` to try multi-user flows locally without
+  touching the real project.
