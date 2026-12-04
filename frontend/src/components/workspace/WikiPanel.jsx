@@ -271,7 +271,7 @@ export function RelationMap({ wiki, relations, onOpen, height = 320, big = false
         const dx = b.x - a.x;
         const dy = b.y - a.y;
         const d = Math.sqrt(dx * dx + dy * dy) || 1;
-        const f = (d - (big ? 170 : 95)) * 0.02;
+        const f = (d - (big ? 210 : 140)) * 0.02;
         a.vx += (dx / d) * f;
         a.vy += (dy / d) * f;
         b.vx -= (dx / d) * f;

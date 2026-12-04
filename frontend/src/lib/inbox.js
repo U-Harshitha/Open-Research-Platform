@@ -101,12 +101,13 @@ export function useInbox(user, projects) {
         out.push({ id: `comment:${c.id}`, kind: 'comment', from: c.userName, subject: `Comment on ${byId[pid]?.title || 'your project'}`, preview: c.content, body: c.content, quote: c.selection?.text, time: toMillis(c.createdAt), projectId: pid })
       )
     );
-    requests.filter((r) => r.status === 'pending').forEach((r) =>
+    const decidedCutoff = Date.now() - 14 * 864e5;
+    requests.filter((r) => r.status === 'pending' || (r.createdAt || 0) > decidedCutoff).forEach((r) =>
       out.push({
         id: `request:${r.id}`,
         kind: 'request',
         from: r.fromName,
-        subject: `Wants to join “${r.projectTitle}”${r.role ? ` as ${r.role}` : ''}`,
+        subject: `${r.status === 'pending' ? 'Wants to join' : r.status === 'accepted' ? 'Joined' : 'Declined for'} “${r.projectTitle}”${r.role && r.status === 'pending' ? ` as ${r.role}` : ''}`,
         preview: r.message || 'No message.',
         body: r.message,
         request: r,

@@ -154,7 +154,8 @@ function RequestActions({ req, user }) {
       toast.error('That didn’t work — please try again.');
     }
   };
-  if (done) return <p className="mt-8 rounded-lg bg-sunken px-4 py-3 text-sm">{done}</p>;
+  const settled = done || (req.status === 'accepted' ? `${req.fromName} is now a member.` : req.status === 'declined' ? 'You declined this request.' : null);
+  if (settled) return <p className="mt-8 rounded-lg bg-sunken px-4 py-3 text-sm">{settled}</p>;
   return (
     <div className="mt-8 flex flex-wrap items-center gap-2 rounded-xl border border-rule bg-surface p-4">
       <span className="text-sm text-ink-2">Add them as</span>

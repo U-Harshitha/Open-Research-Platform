@@ -37,8 +37,11 @@ export default function Collaborate() {
   const openPeople = RESEARCHERS.filter((r) => r.open);
 
   const offer = (call) => {
+    if (!call.live) {
+      toast('This is a sample call — real calls come from published projects.');
+      return navigate(`/p/${call.project}`);
+    }
     if (!user || user.isDemo) return openAuth({ reason: 'Sign in to offer your expertise to this project.' });
-    if (!call.live) return toast('This is a sample call — real calls come from published projects.');
     if (call.live.collaborators?.includes(user.uid)) return toast('You’re already on this project.');
     setAsking(call);
   };

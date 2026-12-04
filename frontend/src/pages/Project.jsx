@@ -84,7 +84,9 @@ function ProjectView({ project }) {
     ? project.people.map((p) => ({ person: p, roles: [ROLES[p.role]?.label || 'Member'] }))
     : project.contributors.map((c) => ({ ...c, person: researcherByHandle[c.handle] })).filter((c) => c.person);
   const license = LICENSES.find((l) => l.id === project.license);
-  const needAuth = (reason, fn) => (user && !user.isDemo ? fn() : openAuth({ reason }));
+  // Local demo sessions can follow and build on projects (both work offline);
+  // anything that writes to someone else's project needs a real account.
+  const needAuth = (reason, fn, { account = false } = {}) => (user && !(account && user.isDemo) ? fn() : openAuth({ reason }));
   const following = follows.isFollowing(project.slug);
   const isMember = real && user && roleOf(project, user.uid);
   const sampleOnly = () => toast('This is a sample project — open or start a real one to use this.');
@@ -103,7 +105,7 @@ function ProjectView({ project }) {
       if (!real) return sampleOnly();
       if (isMember) return toast('You’re already on this project.');
       setAsking(role || '');
-    });
+    }, { account: real });
 
   return (
     <>

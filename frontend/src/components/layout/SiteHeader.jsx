@@ -37,7 +37,7 @@ export default function SiteHeader() {
 
   return (
     <header className="sticky top-0 z-40 border-b border-rule/80 bg-paper/85 backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-page items-center gap-8 px-4 sm:px-6">
+      <div className="mx-auto flex h-16 max-w-page items-center gap-4 px-4 sm:px-6 md:gap-8">
         <Link to="/" aria-label="Research Nexus home" className="shrink-0">
           <Logo compact />
         </Link>
