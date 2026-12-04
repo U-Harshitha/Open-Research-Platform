@@ -37,12 +37,16 @@ def _site(raw: str, default: str) -> str:
 
 STATIC_SITE_URL = _site(os.getenv('STATIC_SITE_URL', ''), 'open-research-nexus')
 PUBLIC_SITE_URL = _site(os.getenv('PUBLIC_SITE_URL', ''), 'harshitha-upadhyayula.vercel.app')
-SAFE_ID = re.compile(r'^[A-Za-z0-9_-]{1,128}$')
+
+
+def _utf8(res) -> str:
+    # Static hosts often omit the charset; requests would then assume Latin-1.
+    return res.content.decode('utf-8', 'replace')
 
 
 def _index_html() -> str:
     url = f"{STATIC_SITE_URL}{BASE_PATH}/index.html"
-    return cached(url, None, 600, lambda: requests.get(url, timeout=15).text)
+    return cached(url, None, 600, lambda: _utf8(requests.get(url, timeout=15)))
 
 
 def _public_project(pid: str) -> Optional[dict]:
@@ -81,25 +85,53 @@ def inject_meta(page: str, title: str, description: str, url: str, image: str) -
     return page.replace('</head>', f'    {tags}  </head>', 1)
 
 
-@share_bp.route('/share/p/<pid>', methods=['GET'])
-def share_project(pid: str):
+def _static_page(sub: str) -> Optional[str]:
+    """A prerendered page from the static build (sample projects, guides…)."""
+    url = f"{STATIC_SITE_URL}{BASE_PATH}/{sub.strip('/')}/index.html"
+
+    def fetch():
+        res = requests.get(url, timeout=15)
+        text = _utf8(res)
+        return text if res.status_code == 200 and '<html' in text[:200].lower() else ''
+
+    return cached(url, None, 600, fetch) or None
+
+
+REAL_ID = re.compile(r'^p/([A-Za-z0-9]{15,40})/?$')
+SAFE_PATH = re.compile(r'^[A-Za-z0-9/_-]{0,200}$')
+
+
+@share_bp.route('/share', defaults={'sub': ''}, methods=['GET'])
+@share_bp.route('/share/<path:sub>', methods=['GET'])
+def share(sub: str):
+    """Any /research/<sub> page, as link-preview bots should see it."""
     try:
         page = _index_html()
     except Exception:
         return Response('Preview unavailable', status=502)
-    if not SAFE_ID.match(pid):
+    html_out = page
+    if not SAFE_PATH.match(sub or ''):
         return Response(page, mimetype='text/html')
+    m = REAL_ID.match(sub or '')
     try:
-        project = _public_project(pid)
+        if m:
+            html_out = _project_page(m.group(1), page) or page
+        elif sub:
+            html_out = _static_page(sub) or page
     except Exception:
-        project = None
+        html_out = page
+    res = Response(html_out, mimetype='text/html')
+    res.headers['Cache-Control'] = 'public, max-age=300'
+    return res
+
+
+def _project_page(pid: str, page: str) -> Optional[str]:
+    project = _public_project(pid)
     if not project:
-        return Response(page, mimetype='text/html')  # private or missing: the generic card
+        return None  # private or missing: the generic card
     stories = project.get('mode') == 'stories'
     title = f"{project.get('title') or 'Untitled'} · {'Story Nexus' if stories else 'Research Nexus'}"
     description = (project.get('question') or 'A project in the open on Open Research Nexus.')[:280]
     url = f"{PUBLIC_SITE_URL}{BASE_PATH}/p/{pid}"
-    image = f"{PUBLIC_SITE_URL}{BASE_PATH}/og/{'stories' if stories else 'research'}.png"
-    res = Response(inject_meta(page, title, description, url, image), mimetype='text/html')
-    res.headers['Cache-Control'] = 'public, max-age=300'
-    return res
+    image = f"{PUBLIC_SITE_URL}{BASE_PATH}/og/{'stories' if stories else 'research'}.jpg"
+    return inject_meta(page, title, description, url, image)
