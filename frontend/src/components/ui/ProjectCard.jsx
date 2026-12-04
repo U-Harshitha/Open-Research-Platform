@@ -8,8 +8,9 @@ import { PEOPLE_BY_HANDLE as researcherByHandle } from '../../data/modes.js';
 import { compact, relativeDate } from '../../lib/format.js';
 
 export default function ProjectCard({ project, variant = 'card' }) {
-  const people = project.contributors.map((c) => researcherByHandle[c.handle]).filter(Boolean);
+  const people = project.real ? project.people : project.contributors.map((c) => researcherByHandle[c.handle]).filter(Boolean);
   const openQs = project.questions.filter((q) => q.status === 'open').length;
+  const live = project.real;
 
   if (variant === 'row') {
     return (
@@ -33,11 +34,15 @@ export default function ProjectCard({ project, variant = 'card' }) {
         </div>
         <div className="flex items-center gap-5 text-xs text-ink-3 sm:flex-col sm:items-end sm:justify-between sm:gap-2">
           <AvatarStack people={people} />
-          <span className="flex items-center gap-3">
-            <span className="inline-flex items-center gap-1" title="Followers"><Users className="h-3.5 w-3.5" />{compact(project.followers)}</span>
-            <span className="inline-flex items-center gap-1" title="Built on"><GitFork className="h-3.5 w-3.5" />{project.builtOn}</span>
-            <span className="inline-flex items-center gap-1" title="Open questions"><MessageSquare className="h-3.5 w-3.5" />{openQs}</span>
-          </span>
+          {live ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#2F7D5B]/10 px-2 py-0.5 text-2xs font-medium text-[#2F7D5B]"><span className="h-1.5 w-1.5 rounded-full bg-[#2F7D5B]" /> Live</span>
+          ) : (
+            <span className="flex items-center gap-3">
+              <span className="inline-flex items-center gap-1" title="Followers"><Users className="h-3.5 w-3.5" />{compact(project.followers)}</span>
+              <span className="inline-flex items-center gap-1" title="Built on"><GitFork className="h-3.5 w-3.5" />{project.builtOn}</span>
+              <span className="inline-flex items-center gap-1" title="Open questions"><MessageSquare className="h-3.5 w-3.5" />{openQs}</span>
+            </span>
+          )}
           <span className="font-mono text-2xs">{project.version} · {relativeDate(project.updated)}</span>
         </div>
       </Link>

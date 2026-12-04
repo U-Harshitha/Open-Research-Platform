@@ -51,3 +51,11 @@ export function bibtexFor(project, authors) {
   url    = {${typeof window !== 'undefined' ? window.location.origin : ''}${import.meta.env.BASE_URL}p/${project.slug}}
 }`;
 }
+
+export function toMillisSafe(v) {
+  if (!v) return Date.now();
+  if (typeof v === 'number') return v;
+  if (v.toMillis) return v.toMillis();
+  const t = new Date(v).getTime();
+  return Number.isNaN(t) ? Date.now() : t;
+}

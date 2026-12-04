@@ -11,11 +11,20 @@ import SampleNotice from '../components/ui/SampleNotice.jsx';
 import PageHeader from '../components/ui/PageHeader.jsx';
 import { relativeDate } from '../lib/format.js';
 import { useAuth } from '../context/AuthContext.jsx';
+import usePublicProjects from '../lib/usePublicProjects.js';
+import RequestDialog from '../components/project/RequestDialog.jsx';
+import usePageMeta from '../lib/usePageMeta.js';
 
 export default function Collaborate() {
-  const { m } = useMode();
+  const { mode, m } = useMode();
   const DISCIPLINES = m.fields;
-  const CALLS = m.calls;
+  const live = usePublicProjects(mode);
+  const liveCalls = live.flatMap((p) =>
+    p.seeking.map((role, i) => ({ id: `${p.id}-${i}`, role, project: p.id, live: p, from: p.disciplines[0], toward: p.disciplines[1] || p.disciplines[0], skills: [], commitment: 'Ask the owner', posted: p.updated }))
+  );
+  const CALLS = [...liveCalls, ...m.calls];
+  const [asking, setAsking] = useState(null);
+  usePageMeta({ title: `${m.copy.collaborateTitle} · ${m.brand}`, description: m.copy.collaborateIntro });
   const RESEARCHERS = m.people;
   const [field, setField] = useState(null);
   const { user, openAuth } = useAuth();
@@ -28,9 +37,10 @@ export default function Collaborate() {
   const openPeople = RESEARCHERS.filter((r) => r.open);
 
   const offer = (call) => {
-    if (!user) return openAuth({ reason: 'Sign in to offer your expertise to this project.' });
-    toast(`Noted. Messaging project leads is coming next — for now, open the project and ask in its discussion.`, { duration: 5000 });
-    navigate(`/p/${call.project}`);
+    if (!user || user.isDemo) return openAuth({ reason: 'Sign in to offer your expertise to this project.' });
+    if (!call.live) return toast('This is a sample call — real calls come from published projects.');
+    if (call.live.collaborators?.includes(user.uid)) return toast('You’re already on this project.');
+    setAsking(call);
   };
 
   return (
@@ -69,14 +79,14 @@ export default function Collaborate() {
           <SampleNotice className="mb-6" />
           <div className="grid gap-4">
             {calls.map((c, i) => {
-              const p = projectBySlug[c.project];
-              const lead = researcherByHandle[p.lead];
+              const p = c.live || projectBySlug[c.project];
+              const lead = c.live ? { handle: null, name: c.live.people.find((x) => x.role === 'owner')?.name || 'Owner', fields: p.disciplines } : researcherByHandle[p.lead];
               return (
                 <Reveal as="article" delay={i} key={c.id} className="rounded-xl border border-rule bg-surface p-6 transition-shadow hover:shadow-lift">
                   <div className="flex flex-wrap items-center gap-2 text-xs text-ink-2">
-                    <span className="inline-flex items-center gap-1.5"><DisciplineDot id={c.from} /> {disciplineById[c.from].short}</span>
+                    <span className="inline-flex items-center gap-1.5"><DisciplineDot id={c.from} /> {disciplineById[c.from]?.short || "Open"}</span>
                     <ArrowRight className="h-3 w-3 text-ink-3" />
-                    <span className="inline-flex items-center gap-1.5"><DisciplineDot id={c.toward} /> {disciplineById[c.toward].short}</span>
+                    <span className="inline-flex items-center gap-1.5"><DisciplineDot id={c.toward} /> {disciplineById[c.toward]?.short || "Any field"}</span>
                     <span className="ml-auto font-mono text-2xs text-ink-3">posted {relativeDate(c.posted)}</span>
                   </div>
                   <h2 className="display mt-3 text-2xl">{c.role}</h2>
@@ -92,7 +102,7 @@ export default function Collaborate() {
                   <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-rule pt-4">
                     <span className="flex items-center gap-3 text-xs text-ink-2">
                       {lead && (
-                        <Link to={`/u/${lead.handle}`} className="inline-flex items-center gap-2 hover:text-ink">
+                        <Link to={lead.handle ? `/u/${lead.handle}` : `/p/${p.slug || p.id}`} className="inline-flex items-center gap-2 hover:text-ink">
                           <Avatar name={lead.name} field={lead.fields[0]} size="h-6 w-6 text-[0.6rem]" /> {lead.name}
                         </Link>
                       )}
@@ -139,6 +149,7 @@ export default function Collaborate() {
           </div>
         </aside>
       </div>
+      {asking && <RequestDialog project={asking.live} user={user} role={asking.role} onClose={() => setAsking(null)} />}
     </>
   );
 }

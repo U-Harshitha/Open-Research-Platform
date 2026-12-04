@@ -5,6 +5,7 @@ import { subscribeMessages } from './chat.js';
 import { isLocalId, toMillis } from './projects.js';
 import { getWatchlist } from './watchlist.js';
 import { getSource } from './sources.js';
+import { readFollows, subscribePublicVersions, subscribeRequestsToMe } from './collab.js';
 
 // Gathers updates for the inbox: others' chat messages and comments on your
 // projects, and new works citing papers you watch (OpenAlex).
@@ -22,6 +23,8 @@ export function useInbox(user, projects) {
   const [comments, setComments] = useState({});
   const [citations, setCitations] = useState({ loading: false, items: [], error: null });
   const [read, setRead] = useState(() => loadRead(user?.uid));
+  const [requests, setRequests] = useState([]);
+  const [followed, setFollowed] = useState({});
   const ids = (projects || []).slice(0, 12).map((p) => p.id).join(',');
 
   // Chat + comments, one listener per recent project.
@@ -37,6 +40,20 @@ export function useInbox(user, projects) {
     });
     return () => unsubs.forEach((u) => u());
   }, [user, ids]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Requests to join projects you own.
+  useEffect(() => {
+    if (!user || user.isDemo || !db) return undefined;
+    return subscribeRequestsToMe(user.uid, setRequests);
+  }, [user]);
+
+  // New versions of real projects you follow.
+  useEffect(() => {
+    if (!user || !db) return undefined;
+    const ids = readFollows(user).filter((id) => /^[A-Za-z0-9]{15,}$/.test(id)).slice(0, 15);
+    const unsubs = ids.map((id) => subscribePublicVersions(id, (list) => setFollowed((f) => ({ ...f, [id]: list.slice(0, 5) }))));
+    return () => unsubs.forEach((u) => u());
+  }, [user]);
 
   // Citation alerts for watched works.
   const refreshCitations = async () => {
@@ -84,6 +101,32 @@ export function useInbox(user, projects) {
         out.push({ id: `comment:${c.id}`, kind: 'comment', from: c.userName, subject: `Comment on ${byId[pid]?.title || 'your project'}`, preview: c.content, body: c.content, quote: c.selection?.text, time: toMillis(c.createdAt), projectId: pid })
       )
     );
+    requests.filter((r) => r.status === 'pending').forEach((r) =>
+      out.push({
+        id: `request:${r.id}`,
+        kind: 'request',
+        from: r.fromName,
+        subject: `Wants to join “${r.projectTitle}”${r.role ? ` as ${r.role}` : ''}`,
+        preview: r.message || 'No message.',
+        body: r.message,
+        request: r,
+        time: r.createdAt,
+        projectId: r.projectId,
+      })
+    );
+    const monthAgo = Date.now() - 30 * 864e5;
+    Object.values(followed).flat().filter((v) => v.createdBy !== user.uid && v.createdAt > monthAgo).forEach((v) =>
+      out.push({
+        id: `version:${v.id}`,
+        kind: 'version',
+        from: v.createdByName || 'Someone',
+        subject: `${v.label} of “${v.title}”`,
+        preview: v.note || 'A new version was saved.',
+        body: v.note,
+        time: v.createdAt,
+        publicProjectId: v.projectId,
+      })
+    );
     citations.items.forEach((w) =>
       out.push({
         id: `cite:${w.watched.id}:${w.id}`,
@@ -97,7 +140,7 @@ export function useInbox(user, projects) {
       })
     );
     return out.sort((a, b) => b.time - a.time);
-  }, [user, projects, chat, comments, citations.items]);
+  }, [user, projects, chat, comments, citations.items, requests, followed]);
 
   const markRead = (id) =>
     setRead((r) => {

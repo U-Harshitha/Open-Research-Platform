@@ -6,7 +6,7 @@ import { isLocalId, updateProject } from '../../lib/projects.js';
 
 const empty = { type: '', title: '', url: '', description: '' };
 
-export default function MaterialsPanel({ project, user, onUpload, types = MATERIAL_TYPES }) {
+export default function MaterialsPanel({ project, user, onUpload, types = MATERIAL_TYPES, readOnly = false }) {
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState(empty);
   const assets = project.assets || [];
@@ -33,7 +33,7 @@ export default function MaterialsPanel({ project, user, onUpload, types = MATERI
     <div className="flex h-full flex-col">
       <div className="space-y-2 border-b border-rule p-4">
         <p className="text-xs text-ink-3">{types === MATERIAL_TYPES ? 'Datasets, code, protocols and figures that make the work reproducible. They appear on the public project page.' : 'Character sheets, maps, outlines and research notes — the world behind the story.'}</p>
-        <div className="grid grid-cols-2 gap-2">
+        {!readOnly && <div className="grid grid-cols-2 gap-2">
           <button onClick={() => setAdding(!adding)} className="btn-secondary btn-sm"><Plus className="h-3.5 w-3.5" /> Link</button>
           <button
             onClick={onUpload}
@@ -43,7 +43,7 @@ export default function MaterialsPanel({ project, user, onUpload, types = MATERI
           >
             <Upload className="h-3.5 w-3.5" /> Upload
           </button>
-        </div>
+        </div>}
       </div>
 
       {adding && (
@@ -80,9 +80,9 @@ export default function MaterialsPanel({ project, user, onUpload, types = MATERI
                         <ExternalLink className="h-3.5 w-3.5" />
                       </a>
                     )}
-                    <button onClick={() => save(assets.filter((x) => x.id !== a.id))} className="icon-btn h-7 w-7 hover:text-signal" aria-label="Remove">
+                    {!readOnly && <button onClick={() => save(assets.filter((x) => x.id !== a.id))} className="icon-btn h-7 w-7 hover:text-signal" aria-label="Remove">
                       <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    </button>}
                   </span>
                 </div>
               </li>

@@ -1,123 +1,258 @@
 rules_version = '2';
 
+// Access model
+//   members (collaborators)  can read a project
+//   editors                  can change its content
+//   owner (createdBy)        manages membership, deletes it
+//   roles[uid]               'owner' | 'editor' | 'commenter' | 'viewer'
+// Projects created before roles existed have no `editors`; their
+// collaborators are treated as editors.
+// Public projects can be read by anyone, signed in or not.
+
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Helper functions
-    function isAuthenticated() {
+
+    function signedIn() {
       return request.auth != null;
     }
-    
-    function isDocumentOwner(docData) {
-      return isAuthenticated() && request.auth.uid == docData.createdBy;
+    function uid() {
+      return request.auth.uid;
     }
-    
-    function isCollaborator(docData) {
-      return isAuthenticated() && request.auth.uid in docData.collaborators;
+    function projectData(id) {
+      return get(/databases/$(database)/documents/documents/$(id)).data;
     }
-    
-    function isPublicDocument(docData) {
-      return docData.isPublic == true;
+    function isMember(p) {
+      return signedIn() && uid() in p.collaborators;
     }
-    
-    // Documents collection
+    function isEditor(p) {
+      return signedIn() && (('editors' in p) ? uid() in p.editors : uid() in p.collaborators);
+    }
+    function isOwner(p) {
+      return signedIn() && p.createdBy == uid();
+    }
+    function roleOf(p) {
+      return p.get('roles', {}).get(uid(), isEditor(p) ? 'editor' : 'viewer');
+    }
+    function canRead(p) {
+      return p.get('isPublic', false) == true || isMember(p);
+    }
+    function changed() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    // ------------------------------------------------------------ projects
     match /documents/{documentId} {
-      // Allow read if user is authenticated and either:
-      // - Is a collaborator on the document
-      // - Document is public
-      allow read: if isAuthenticated() && (
-        isCollaborator(resource.data) || 
-        isPublicDocument(resource.data)
-      );
-      
-      // Allow create if user is authenticated and includes themselves as collaborator
-      allow create: if isAuthenticated() && 
-        request.auth.uid in request.resource.data.collaborators &&
-        request.resource.data.createdBy == request.auth.uid;
-      
-      // Allow update if user is a collaborator
-      allow update: if isAuthenticated() && isCollaborator(resource.data);
-      
-      // Allow delete only if user is the document owner
-      allow delete: if isAuthenticated() && isDocumentOwner(resource.data);
-    }
-    
-    // User presence for real-time collaboration
-    match /presence/{presenceId} {
-      allow read, write: if isAuthenticated();
-      // Auto-delete stale presence records after 5 minutes
-      allow delete: if isAuthenticated();
-    }
-    
-    // Comments on documents
-    match /comments/{commentId} {
-      // Allow read if user can read the associated document
-      allow read: if isAuthenticated() && 
-        exists(/databases/$(database)/documents/documents/$(resource.data.docId)) &&
-        (isCollaborator(get(/databases/$(database)/documents/documents/$(resource.data.docId)).data) ||
-         isPublicDocument(get(/databases/$(database)/documents/documents/$(resource.data.docId)).data));
-      
-      // Allow create if user can access the document and is the comment author
-      allow create: if isAuthenticated() && 
-        exists(/databases/$(database)/documents/documents/$(request.resource.data.docId)) &&
-        isCollaborator(get(/databases/$(database)/documents/documents/$(request.resource.data.docId)).data) &&
-        request.resource.data.userId == request.auth.uid;
-      
-      // Allow update/delete if user is the comment author
-      allow update, delete: if isAuthenticated() && 
-        request.auth.uid == resource.data.userId;
-    }
-    
-    // Per-project chat. Only the project's collaborators can read or post.
-    match /messages/{messageId} {
-      function project(id) {
-        return get(/databases/$(database)/documents/documents/$(id)).data;
+      // Owner-only fields are untouchable by editors; content is editors-only.
+      function membershipKeys() {
+        return ['createdBy', 'collaborators', 'editors', 'roles', 'members', 'joinToken'];
       }
-      allow read: if isAuthenticated() && isCollaborator(project(resource.data.projectId));
-      allow create: if isAuthenticated() &&
-        request.resource.data.userId == request.auth.uid &&
-        request.resource.data.text is string &&
-        request.resource.data.text.size() <= 2000 &&
-        isCollaborator(project(request.resource.data.projectId));
-      allow delete: if isAuthenticated() && resource.data.userId == request.auth.uid;
+
+      // Joining through an invite link: add exactly yourself, with the invite's role.
+      function joiningWithInvite() {
+        let token = request.resource.data.joinToken;
+        let invite = get(/databases/$(database)/documents/invites/$(token)).data;
+        let me = [uid()].toSet();
+        let before = resource.data;
+        let after = request.resource.data;
+        return signedIn()
+          && !(uid() in before.collaborators)
+          && changed().hasOnly(['collaborators', 'editors', 'roles', 'members', 'joinToken'])
+          && invite.projectId == documentId
+          && invite.get('revoked', false) == false
+          && after.collaborators.toSet() == before.collaborators.toSet().union(me)
+          && after.get('roles', {}).diff(before.get('roles', {})).affectedKeys().hasOnly([uid()])
+          && after.roles[uid()] == invite.role
+          && after.get('members', {}).diff(before.get('members', {})).affectedKeys().hasOnly([uid()])
+          && (invite.role == 'editor'
+                ? after.get('editors', []).toSet() == before.get('editors', before.collaborators).toSet().union(me)
+                : after.get('editors', []).toSet() == before.get('editors', before.collaborators).toSet());
+      }
+
+      // Leaving: remove exactly yourself. The owner can't leave their own project.
+      function leaving() {
+        let me = [uid()].toSet();
+        let before = resource.data;
+        let after = request.resource.data;
+        return isMember(before)
+          && !isOwner(before)
+          && changed().hasOnly(['collaborators', 'editors', 'roles', 'members'])
+          && after.collaborators.toSet() == before.collaborators.toSet().difference(me)
+          && after.get('editors', []).toSet() == before.get('editors', before.collaborators).toSet().difference(me)
+          && !(uid() in after.get('roles', {}))
+          && !(uid() in after.get('members', {}));
+      }
+
+      allow get: if canRead(resource.data);
+      allow list: if resource.data.get('isPublic', false) == true || isMember(resource.data);
+
+      allow create: if signedIn()
+        && request.resource.data.createdBy == uid()
+        && uid() in request.resource.data.collaborators
+        && (!('editors' in request.resource.data) || uid() in request.resource.data.editors);
+
+      allow update: if
+        (isOwner(resource.data) && !changed().hasAny(['createdBy'])
+          && request.resource.data.createdBy == resource.data.createdBy
+          && uid() in request.resource.data.collaborators)
+        || (isEditor(resource.data) && !changed().hasAny(membershipKeys()))
+        || joiningWithInvite()
+        || leaving();
+
+      allow delete: if isOwner(resource.data);
+    }
+
+    // ------------------------------------------------------------- invites
+    // Invite links carry an unguessable token. Anyone signed in may read one
+    // invite by its id; only the project's owner may list them.
+    match /invites/{token} {
+      allow get: if signedIn();
+      allow list: if signedIn() && isOwner(projectData(resource.data.projectId));
+      allow create: if signedIn()
+        && request.resource.data.createdBy == uid()
+        && request.resource.data.role in ['editor', 'commenter', 'viewer']
+        && request.resource.data.revoked == false
+        && isEditor(projectData(request.resource.data.projectId));
+      allow update: if signedIn()
+        && changed().hasOnly(['revoked'])
+        && (resource.data.createdBy == uid() || isOwner(projectData(resource.data.projectId)));
+      allow delete: if signedIn()
+        && (resource.data.createdBy == uid() || isOwner(projectData(resource.data.projectId)));
+    }
+
+    // ------------------------------------------- open questions / plot threads
+    match /threads/{threadId} {
+      allow read: if canRead(projectData(resource.data.projectId));
+      allow create: if signedIn()
+        && request.resource.data.authorId == uid()
+        && request.resource.data.status == 'open'
+        && request.resource.data.replyCount == 0
+        && request.resource.data.title is string
+        && request.resource.data.title.size() > 0
+        && request.resource.data.title.size() <= 200
+        && request.resource.data.body.size() <= 5000
+        && canRead(projectData(request.resource.data.projectId));
+      // Author or an editor can resolve/reopen; anyone who can read may bump the reply count by one.
+      allow update: if signedIn() && (
+        ((resource.data.authorId == uid() || isEditor(projectData(resource.data.projectId)))
+          && changed().hasOnly(['status', 'updatedAt'])
+          && request.resource.data.status in ['open', 'resolved'])
+        || (canRead(projectData(resource.data.projectId))
+          && changed().hasOnly(['replyCount', 'lastReplyAt'])
+          && request.resource.data.replyCount == resource.data.replyCount + 1)
+      );
+      allow delete: if signedIn() && (resource.data.authorId == uid() || isOwner(projectData(resource.data.projectId)));
+
+      match /replies/{replyId} {
+        function thread() {
+          return get(/databases/$(database)/documents/threads/$(threadId)).data;
+        }
+        allow read: if canRead(projectData(thread().projectId));
+        allow create: if signedIn()
+          && request.resource.data.authorId == uid()
+          && request.resource.data.body is string
+          && request.resource.data.body.size() > 0
+          && request.resource.data.body.size() <= 5000
+          && canRead(projectData(thread().projectId));
+        allow delete: if signedIn() && resource.data.authorId == uid();
+      }
+    }
+
+    // ---------------------------------------------- reviews / beta notes
+    // One per person per project (id = projectId_uid). Anonymous reviews store no name.
+    match /reviews/{reviewId} {
+      allow read: if canRead(projectData(resource.data.projectId));
+      allow create, update: if signedIn()
+        && reviewId == request.resource.data.projectId + '_' + uid()
+        && request.resource.data.authorId == uid()
+        && (request.resource.data.signed == true || request.resource.data.authorName == null)
+        && request.resource.data.summary is string
+        && request.resource.data.summary.size() <= 600
+        && request.resource.data.body.size() <= 10000
+        && canRead(projectData(request.resource.data.projectId));
+      allow delete: if signedIn() && resource.data.authorId == uid();
+    }
+
+    // ---------------------------------------- requests to join (open calls)
+    match /requests/{requestId} {
+      allow read: if signedIn() && (resource.data.fromId == uid() || resource.data.ownerId == uid());
+      allow create: if signedIn()
+        && requestId == request.resource.data.projectId + '_' + uid()
+        && request.resource.data.fromId == uid()
+        && request.resource.data.status == 'pending'
+        && request.resource.data.message.size() <= 2000
+        && projectData(request.resource.data.projectId).get('isPublic', false) == true
+        && request.resource.data.ownerId == projectData(request.resource.data.projectId).createdBy
+        && !(uid() in projectData(request.resource.data.projectId).collaborators);
+      allow update: if signedIn()
+        && resource.data.ownerId == uid()
+        && changed().hasOnly(['status', 'decidedAt'])
+        && request.resource.data.status in ['accepted', 'declined'];
+      allow delete: if signedIn() && (resource.data.fromId == uid() || resource.data.ownerId == uid());
+    }
+
+    // ------------------------------------------------------------ versions
+    match /versions/{versionId} {
+      allow read: if canRead(projectData(resource.data.projectId));
+      allow create: if signedIn()
+        && request.resource.data.createdBy == uid()
+        && request.resource.data.label is string
+        && request.resource.data.label.size() <= 40
+        && isEditor(projectData(request.resource.data.projectId));
+      allow delete: if signedIn() && (resource.data.createdBy == uid() || isOwner(projectData(resource.data.projectId)));
+    }
+
+    // ------------------------------------------------- presence, comments, chat
+    match /presence/{presenceId} {
+      allow read, write: if signedIn();
+    }
+
+    match /comments/{commentId} {
+      allow read: if signedIn() && canRead(projectData(resource.data.docId));
+      // Members except viewers can comment.
+      allow create: if signedIn()
+        && request.resource.data.userId == uid()
+        && isMember(projectData(request.resource.data.docId))
+        && roleOf(projectData(request.resource.data.docId)) != 'viewer';
+      allow update, delete: if signedIn() && uid() == resource.data.userId;
+    }
+
+    match /messages/{messageId} {
+      allow read: if isMember(projectData(resource.data.projectId));
+      allow create: if signedIn()
+        && request.resource.data.userId == uid()
+        && request.resource.data.text is string
+        && request.resource.data.text.size() <= 2000
+        && isMember(projectData(request.resource.data.projectId));
+      allow delete: if signedIn() && resource.data.userId == uid();
     }
 
     // Files uploaded to a document (metadata; bytes live in Storage)
     match /documentFiles/{fileId} {
-      function parentDoc(docId) {
-        return get(/databases/$(database)/documents/documents/$(docId)).data;
-      }
-      allow read: if isAuthenticated() &&
-        (isCollaborator(parentDoc(resource.data.documentId)) || isPublicDocument(parentDoc(resource.data.documentId)));
-      allow create: if isAuthenticated() &&
-        request.resource.data.uploadedBy == request.auth.uid &&
-        isCollaborator(parentDoc(request.resource.data.documentId));
-      allow delete: if isAuthenticated() && resource.data.uploadedBy == request.auth.uid;
+      allow read: if signedIn() && canRead(projectData(resource.data.documentId));
+      allow create: if signedIn()
+        && request.resource.data.uploadedBy == uid()
+        && isEditor(projectData(request.resource.data.documentId));
+      allow delete: if signedIn() && resource.data.uploadedBy == uid();
     }
 
-    // Analytics - users can only create and read their own analytics
+    // ---------------------------------------------------------------- misc
     match /analytics/{analyticsId} {
-      allow create: if isAuthenticated() && 
-        request.resource.data.userId == request.auth.uid;
-      allow read: if isAuthenticated() && 
-        resource.data.userId == request.auth.uid;
+      allow create: if signedIn() && request.resource.data.userId == uid();
+      allow read: if signedIn() && resource.data.userId == uid();
     }
-    
-    // Search logs - allow authenticated users to create only (for rate limiting)
+
     match /search_logs/{logId} {
-      allow create: if isAuthenticated();
+      allow create: if signedIn();
     }
-    
-    // Asset analyses - allow authenticated users to create and read their own
+
     match /asset_analyses/{analysisId} {
-      allow create: if isAuthenticated() && 
-        request.resource.data.userId == request.auth.uid;
-      allow read: if isAuthenticated() && 
-        resource.data.userId == request.auth.uid;
+      allow create: if signedIn() && request.resource.data.userId == uid();
+      allow read: if signedIn() && resource.data.userId == uid();
     }
-    
-    // User profiles (optional for future use)
+
+    // Your own profile, follows and writing goals.
     match /users/{userId} {
-      allow read, write: if isAuthenticated() && request.auth.uid == userId;
+      allow read, write: if signedIn() && uid() == userId;
     }
   }
 }

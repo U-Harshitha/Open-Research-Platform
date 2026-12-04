@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, AtSign, BellRing, CheckCheck, ExternalLink, Inbox as InboxIcon, Loader2, MessageCircle, MessageSquare, RefreshCw, Sparkles } from 'lucide-react';
+import { ArrowLeft, AtSign, BellRing, CheckCheck, ExternalLink, History, Inbox as InboxIcon, Loader2, MessageCircle, MessageSquare, RefreshCw, Sparkles, UserPlus } from 'lucide-react';
+import { toast } from 'react-hot-toast';
+import { ROLES, acceptRequest, declineRequest } from '../../lib/collab.js';
 import { useInbox } from '../../lib/inbox.js';
 import Avatar from '../ui/Avatar.jsx';
 
@@ -8,9 +10,11 @@ const KIND = {
   chat: { icon: MessageCircle, label: 'Chat' },
   comment: { icon: MessageSquare, label: 'Comment' },
   citation: { icon: BellRing, label: 'Citation' },
+  request: { icon: UserPlus, label: 'Request to join' },
+  version: { icon: History, label: 'New version' },
   system: { icon: Sparkles, label: 'Nexus' },
 };
-const FILTERS = [['all', 'All'], ['unread', 'Unread'], ['chat', 'Chat'], ['comment', 'Comments'], ['citation', 'Citations']];
+const FILTERS = [['all', 'All'], ['unread', 'Unread'], ['request', 'Requests'], ['chat', 'Chat'], ['comment', 'Comments'], ['version', 'Following'], ['citation', 'Citations']];
 
 function when(ms) {
   if (!ms) return '';
@@ -122,7 +126,9 @@ export default function Inbox({ user, projects }) {
             ) : (
               <p className="mt-6 whitespace-pre-wrap font-reading text-lg leading-relaxed">{open.body}</p>
             )}
-            {open.projectId && (
+            {open.kind === 'request' && <RequestActions req={open.request} user={user} />}
+            {open.publicProjectId && <Link to={`/p/${open.publicProjectId}`} className="btn-primary mt-8">Open the project</Link>}
+            {open.projectId && open.kind !== 'request' && (
               <Link to={`/workspace/${open.projectId}?panel=${open.kind === 'chat' ? 'chat' : 'comments'}`} className="btn-primary mt-8">
                 {open.kind === 'chat' ? 'Reply in chat' : 'Open the draft'}
               </Link>
@@ -131,6 +137,32 @@ export default function Inbox({ user, projects }) {
           </article>
         )}
       </section>
+    </div>
+  );
+}
+
+function RequestActions({ req, user }) {
+  const [role, setRole] = useState('commenter');
+  const [done, setDone] = useState(null);
+  const act = async (fn, msg) => {
+    try {
+      await fn();
+      setDone(msg);
+      toast.success(msg);
+    } catch (e) {
+      console.error(e);
+      toast.error('That didn’t work — please try again.');
+    }
+  };
+  if (done) return <p className="mt-8 rounded-lg bg-sunken px-4 py-3 text-sm">{done}</p>;
+  return (
+    <div className="mt-8 flex flex-wrap items-center gap-2 rounded-xl border border-rule bg-surface p-4">
+      <span className="text-sm text-ink-2">Add them as</span>
+      <select value={role} onChange={(e) => setRole(e.target.value)} className="input-field w-auto" aria-label="Role">
+        {['editor', 'commenter', 'viewer'].map((r) => <option key={r} value={r}>{ROLES[r].label}</option>)}
+      </select>
+      <button onClick={() => act(() => acceptRequest(user, req, role), `${req.fromName} joined as ${ROLES[role].label.toLowerCase()}`)} className="btn-primary btn-sm">Accept</button>
+      <button onClick={() => act(() => declineRequest(req), 'Declined')} className="btn-ghost btn-sm">Decline</button>
     </div>
   );
 }
