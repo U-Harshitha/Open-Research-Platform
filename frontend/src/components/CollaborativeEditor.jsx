@@ -18,33 +18,13 @@ import { toast } from 'react-hot-toast';
 import { db } from '../services/firebase.js';
 import { isLocalId, updateProject } from '../lib/projects.js';
 import Avatar from './ui/Avatar.jsx';
-
-const QUILL_MODULES = {
-  toolbar: {
-    container: [
-      [{ header: [1, 2, 3, false] }],
-      ['bold', 'italic', 'underline', 'strike'],
-      [{ list: 'ordered' }, { list: 'bullet' }],
-      ['blockquote', 'code-block'],
-      [{ script: 'sub' }, { script: 'super' }],
-      ['link', 'image'],
-      ['clean'],
-    ],
-  },
-  history: { delay: 1000, maxStack: 200, userOnly: true },
-};
-
-const QUILL_FORMATS = [
-  'header', 'bold', 'italic', 'underline', 'strike', 'list', 'bullet',
-  'blockquote', 'code-block', 'script', 'link', 'image',
-];
-
-const READONLY_MODULES = { toolbar: false };
+import useEditorExtensions from './editor/useEditorExtensions.jsx';
 
 const CollaborativeEditor = forwardRef(function CollaborativeEditor(
   {
     documentId, user, onContentChange, initialContent = '', title = 'Untitled', onTitleChange, showComments, onToggleComments,
     toolbarSlot, placeholder, readOnly = false, canCommentHere = true, headerActions, roleLabel,
+    mode = 'research', references, citationStyle, mentionables, onCite, onCreateMention, onMentionClick,
   },
   ref
 ) {
@@ -62,6 +42,7 @@ const CollaborativeEditor = forwardRef(function CollaborativeEditor(
   const saveTimeoutRef = useRef(null);
   const titleTimeoutRef = useRef(null);
   const lastLocalContent = useRef(initialContent);
+  const ext = useEditorExtensions({ quillRef, mode, readOnly, references, citationStyle, mentionables, onCite, onCreateMention, onMentionClick });
 
   // Let the workspace insert AI drafts at the cursor.
   useImperativeHandle(ref, () => ({
@@ -101,6 +82,9 @@ const CollaborativeEditor = forwardRef(function CollaborativeEditor(
       quill.setContents(quill.clipboard.convert(html || ''), 'user');
     },
     getQuill: () => quillRef.current?.getEditor() || null,
+    insertCitation: (ids) => ext.api.insertCitation(ids),
+    updateBibliography: () => ext.api.updateBibliography(),
+    getCitedOrder: () => ext.api.getCitedOrder(),
   }));
 
   // xray:echo
@@ -330,15 +314,15 @@ const CollaborativeEditor = forwardRef(function CollaborativeEditor(
           </div>
         </div>
 
-        <div className="manuscript min-h-0 flex-1 overflow-y-auto">
+        <div className={`manuscript min-h-0 flex-1 overflow-y-auto ${readOnly ? 'is-readonly' : ''}`}>
           <ReactQuill
             ref={quillRef}
             theme="snow"
             value={content}
             onChange={handleContentChange}
             onChangeSelection={handleSelectionChange}
-            modules={readOnly ? READONLY_MODULES : QUILL_MODULES}
-            formats={QUILL_FORMATS}
+            modules={ext.modules}
+            formats={ext.formats}
             readOnly={readOnly}
             placeholder={placeholder || 'Start writing…'}
           />
@@ -399,6 +383,7 @@ const CollaborativeEditor = forwardRef(function CollaborativeEditor(
           </div>
         </aside>
       )}
+      {ext.ui}
     </div>
   );
 });

@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Archive, ArrowLeft, BarChart3, ChevronDown, Globe2, History, Inbox as InboxIcon, Lock, LogOut, Menu, MessageCircle, Paperclip, Plus, Sparkles, UserPlus, X } from 'lucide-react';
+import { Archive, ArrowLeft, BarChart3, BookMarked, ChevronDown, Globe2, History, Inbox as InboxIcon, Lock, LogOut, Menu, MessageCircle, Paperclip, Plus, Sparkles, UserPlus, X } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import { useAuth, displayNameOf } from '../context/AuthContext.jsx';
 import { MODES, modeOfProject } from '../data/modes.js';
@@ -24,14 +24,21 @@ import ShareDialog from '../components/workspace/ShareDialog.jsx';
 import ProjectMenu from '../components/workspace/ProjectMenu.jsx';
 import VersionsPanel from '../components/workspace/VersionsPanel.jsx';
 import { ROLES, canComment, canEdit, roleOf } from '../lib/collab.js';
+import ReferencesPanel, { mergeRefs } from '../components/workspace/ReferencesPanel.jsx';
+import { fromOpenAlex } from '../lib/citations.js';
 
-const PANELS = [
+const ALL_PANELS = [
   { id: 'assistant', label: 'Assistant', icon: Sparkles },
   { id: 'chat', label: 'Chat', icon: MessageCircle },
+  { id: 'references', label: 'References', icon: BookMarked, only: 'research' },
   { id: 'history', label: 'History', icon: History },
   { id: 'materials', label: 'Materials', icon: Paperclip },
   { id: 'insights', label: 'Insights', icon: BarChart3 },
 ];
+const panelsFor = (mode) => ALL_PANELS.filter((p) => !p.only || p.only === mode);
+
+// Reference ids in order of appearance, read from the saved HTML.
+const citedOrderOf = (html = '') => [...html.matchAll(/class="ql-cite"[^>]*data-ref="([^"]*)"|data-ref="([^"]*)"[^>]*class="ql-cite"/g)].flatMap((m) => (m[1] ?? m[2] ?? '').split(',').filter(Boolean));
 
 export default function Workspace({ inbox = false }) {
   const { docId } = useParams();
@@ -61,6 +68,9 @@ export default function Workspace({ inbox = false }) {
   const active = useMemo(() => projects?.find((p) => p.id === docId) || null, [projects, docId]);
   const myRole = active && user ? roleOf(active, user.uid) : null;
   const editable = active && user ? canEdit(active, user.uid) : false;
+  const pmode = active ? modeOfProject(active) : mode;
+  const PANELS = panelsFor(pmode);
+  const citedOrder = useMemo(() => citedOrderOf(liveContent), [liveContent]);
 
   useEffect(() => {
     if (active) setLiveContent(active.content || '');
@@ -209,7 +219,11 @@ export default function Workspace({ inbox = false }) {
           )}
           {active && (
             <CollaborativeEditor
-              key={`${active.id}:${editable}`}
+              key={`${active.id}:${editable}:${pmode}`}
+              mode={pmode}
+              references={active.references || []}
+              citationStyle={active.citationStyle || 'apa'}
+              onCite={() => setPanel('references')}
               readOnly={!editable}
               canCommentHere={canComment(active, user.uid)}
               roleLabel={ROLES[myRole]?.label.toLowerCase()}
@@ -248,7 +262,36 @@ export default function Workspace({ inbox = false }) {
               <button onClick={() => setPanel(null)} className="icon-btn h-7 w-7" aria-label="Close panel"><X className="h-4 w-4" /></button>
             </div>
             <div className="min-h-0 flex-1">
-              {panel === 'assistant' && <AssistantPanel mode={modeOfProject(active)} content={liveContent} onInsert={(html) => (editable ? editorRef.current?.insertHtml(html) : toast('You have read-only access to this draft.'))} />}
+              {panel === 'assistant' && (
+                <AssistantPanel
+                  mode={pmode}
+                  content={liveContent}
+                  onInsert={(html) => (editable ? editorRef.current?.insertHtml(html) : toast('You have read-only access to this draft.'))}
+                  onCitePaper={
+                    editable && pmode === 'research'
+                      ? async (paper) => {
+                          const ref = fromOpenAlex({ ...paper, authors: (paper.authors || []).filter((a) => a !== 'et al.') });
+                          const { list } = mergeRefs(active.references || [], [ref]);
+                          const kept = list.find((r) => (ref.doi && r.doi === ref.doi) || r.title === ref.title) || ref;
+                          await updateProject(user, active.id, { references: list });
+                          setTimeout(() => editorRef.current?.insertCitation([kept.id]), 150);
+                        }
+                      : null
+                  }
+                />
+              )}
+              {panel === 'references' && (
+                <ReferencesPanel
+                  project={active}
+                  user={user}
+                  editable={editable}
+                  citedOrder={citedOrder}
+                  onCite={(ids) => editorRef.current?.insertCitation(ids)}
+                  onUpdateBibliography={() => {
+                    if (editorRef.current?.updateBibliography()) toast.success('Bibliography updated under “References”');
+                  }}
+                />
+              )}
               {panel === 'history' && (
                 <VersionsPanel
                   project={active}

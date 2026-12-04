@@ -179,6 +179,23 @@ def scholar_work(work_id: str):
         return _fail(e, 'OpenAlex work lookup')
 
 
+@sources_bp.route('/api/scholar/doi', methods=['GET'])
+def scholar_doi():
+    """Look a work up by DOI (a single-entity lookup, free on OpenAlex)."""
+    import re
+    doi = re.sub(r'^(https?://(dx\.)?doi\.org/|doi:)', '', request.args.get('doi', '').strip(), flags=re.I)
+    if not re.match(r'^10\.\d{4,9}/\S+$', doi):
+        return jsonify({'success': False, 'error': 'That doesn’t look like a DOI (10.xxxx/…)'}), 400
+    try:
+        return jsonify({'success': True, 'work': shape_work(_openalex(f"/works/doi:{doi}"), 0)})
+    except requests.HTTPError as e:
+        if e.response is not None and e.response.status_code == 404:
+            return jsonify({'success': False, 'error': 'No work with that DOI on OpenAlex'}), 404
+        return _fail(e, 'DOI lookup')
+    except Exception as e:
+        return _fail(e, 'DOI lookup')
+
+
 @sources_bp.route('/api/scholar/works/<work_id>/cited-by', methods=['GET'])
 def scholar_cited_by(work_id: str):
     """Works citing this one, newest first. ?since=YYYY-MM-DD for alerts."""

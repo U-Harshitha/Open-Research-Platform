@@ -26,6 +26,7 @@ import LiveReviews from '../components/project/LiveReviews.jsx';
 import RequestDialog from '../components/project/RequestDialog.jsx';
 import NotFound from './NotFound.jsx';
 import usePageMeta from '../lib/usePageMeta.js';
+import 'katex/dist/katex.min.css';
 
 const MATERIAL_ICON = {
   dataset: Database, code: Code2, protocol: FileText, paper: BookOpen, figure: ImageIcon, preregistration: Lock,
