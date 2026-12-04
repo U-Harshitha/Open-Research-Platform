@@ -83,6 +83,33 @@ const CollaborativeEditor = forwardRef(function CollaborativeEditor(
     },
     getQuill: () => quillRef.current?.getEditor() || null,
     insertCitation: (ids) => ext.api.insertCitation(ids),
+    insertMention(entry) {
+      const quill = quillRef.current?.getEditor();
+      if (!quill || !entry) return;
+      const range = quill.getSelection(true);
+      const index = range ? range.index : quill.getLength() - 1;
+      quill.insertEmbed(index, 'mention', { id: entry.id, name: entry.name }, 'user');
+      quill.insertText(index + 1, ' ', 'user');
+      quill.setSelection(index + 2, 0, 'silent');
+    },
+    // Jump to a heading by its text (scene board → draft); add it at the end if missing.
+    goToHeading(text) {
+      const quill = quillRef.current?.getEditor();
+      if (!quill) return false;
+      const want = text.trim().toLowerCase();
+      const line = quill.getLines().find((l) => l.formats?.().header && l.domNode.textContent.trim().toLowerCase() === want);
+      if (line) {
+        quill.setSelection(quill.getIndex(line) + line.length() - 1, 0, 'user');
+        line.domNode.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        return true;
+      }
+      const end = quill.getLength() - 1;
+      quill.insertText(end, `\n${text.trim()}`, 'user');
+      quill.formatLine(end + 1, 1, 'header', 3, 'user');
+      quill.setSelection(quill.getLength() - 1, 0, 'user');
+      quill.root.lastElementChild?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      return false;
+    },
     updateBibliography: () => ext.api.updateBibliography(),
     getCitedOrder: () => ext.api.getCitedOrder(),
   }));
@@ -99,7 +126,7 @@ const CollaborativeEditor = forwardRef(function CollaborativeEditor(
         if (typeof data.content === 'string' && data.content !== lastLocalContent.current && !snap.metadata.hasPendingWrites) {
           lastLocalContent.current = data.content;
           setContent(data.content);
-          onContentChange?.(data.content);
+          onContentChange?.(data.content, 'remote');
         }
         if (data.title && document.activeElement?.id !== 'doc-title') setDocumentTitle(data.title);
         if (data.updatedAt?.toDate) setLastSaved(data.updatedAt.toDate());
@@ -188,7 +215,7 @@ const CollaborativeEditor = forwardRef(function CollaborativeEditor(
       setContent(next);
       if (source !== 'user') return;
       lastLocalContent.current = next;
-      onContentChange?.(next);
+      onContentChange?.(next, 'user');
       clearTimeout(saveTimeoutRef.current);
       saveTimeoutRef.current = setTimeout(() => save({ content: next }), 1500);
     },

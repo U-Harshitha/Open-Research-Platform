@@ -368,6 +368,12 @@ html.mode-switching body * {
 .manuscript .ql-snow .ql-tooltip { z-index: 20; border-radius: 8px; box-shadow: 0 10px 24px -12px rgb(24 27 33 / 0.35); }
 .manuscript.is-readonly .ql-editor { cursor: default; }
 
+/* Focus mode: just the page */
+.focus-mode .manuscript .ql-toolbar.ql-snow { opacity: 0; transition: opacity 0.3s; }
+.focus-mode .manuscript .ql-toolbar.ql-snow:hover,
+.focus-mode .manuscript:focus-within .ql-toolbar.ql-snow:hover { opacity: 1; }
+.focus-mode .manuscript .ql-editor { box-shadow: none; border-color: transparent; }
+
 /* Loading dots */
 .loading-dot {
   animation: loadingDot 1.4s ease-in-out infinite both;

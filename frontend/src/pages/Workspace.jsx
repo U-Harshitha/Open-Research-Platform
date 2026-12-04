@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Archive, ArrowLeft, BarChart3, BookMarked, ChevronDown, Globe2, History, Inbox as InboxIcon, Lock, LogOut, Menu, MessageCircle, Paperclip, Plus, Sparkles, UserPlus, X } from 'lucide-react';
+import { Archive, ArrowLeft, BarChart3, BookMarked, BookUser, ChevronDown, Globe2, History, Inbox as InboxIcon, LayoutGrid, Lock, LogOut, Menu, MessageCircle, Paperclip, PenLine, Plus, Sparkles, UserPlus, X } from 'lucide-react';
 import { toast } from 'react-hot-toast';
 import { useAuth, displayNameOf } from '../context/AuthContext.jsx';
 import { MODES, modeOfProject } from '../data/modes.js';
@@ -26,11 +26,17 @@ import VersionsPanel from '../components/workspace/VersionsPanel.jsx';
 import { ROLES, canComment, canEdit, roleOf } from '../lib/collab.js';
 import ReferencesPanel, { mergeRefs } from '../components/workspace/ReferencesPanel.jsx';
 import { fromOpenAlex } from '../lib/citations.js';
+import { manuscriptStats } from '../lib/format.js';
+import { addWords } from '../lib/writing.js';
+import WritingGoals from '../components/workspace/WritingGoals.jsx';
+import SceneBoard from '../components/workspace/SceneBoard.jsx';
+import WikiPanel, { newEntry } from '../components/workspace/WikiPanel.jsx';
 
 const ALL_PANELS = [
   { id: 'assistant', label: 'Assistant', icon: Sparkles },
   { id: 'chat', label: 'Chat', icon: MessageCircle },
   { id: 'references', label: 'References', icon: BookMarked, only: 'research' },
+  { id: 'wiki', label: 'Wiki', icon: BookUser, only: 'stories' },
   { id: 'history', label: 'History', icon: History },
   { id: 'materials', label: 'Materials', icon: Paperclip },
   { id: 'insights', label: 'Insights', icon: BarChart3 },
@@ -52,6 +58,12 @@ export default function Workspace({ inbox = false }) {
   const [uploadOpen, setUploadOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
+  const [view, setView] = useState('write');
+  const [focus, setFocus] = useState(false);
+  const [wikiFocus, setWikiFocus] = useState(null);
+  const wordsRef = useRef({});
+  const suppressCount = useRef(false);
+  const pendingScene = useRef(null);
   const [liveContent, setLiveContent] = useState('');
   const editorRef = useRef(null);
 
@@ -71,6 +83,50 @@ export default function Workspace({ inbox = false }) {
   const pmode = active ? modeOfProject(active) : mode;
   const PANELS = panelsFor(pmode);
   const citedOrder = useMemo(() => citedOrderOf(liveContent), [liveContent]);
+
+  useEffect(() => {
+    setView('write');
+    setWikiFocus(null);
+  }, [docId]);
+  useEffect(() => {
+    if (active && wordsRef.current[active.id] == null) wordsRef.current[active.id] = manuscriptStats(active.content || '').words;
+  }, [active?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!focus) return undefined;
+    const k = (e) => e.key === 'Escape' && setFocus(false);
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [focus]);
+  // Scene board → draft: wait for the editor to mount, then jump.
+  useEffect(() => {
+    if (view !== 'write' || !pendingScene.current) return undefined;
+    const t = setTimeout(() => {
+      const title = pendingScene.current;
+      pendingScene.current = null;
+      if (!editorRef.current?.goToHeading(title)) toast(`Added “${title}” as a heading at the end of the draft`);
+    }, 350);
+    return () => clearTimeout(t);
+  }, [view]);
+
+  // Live content + daily word goal: only your own typing (and dictation) counts.
+  const onLive = (html, source) => {
+    setLiveContent(html);
+    if (!active) return;
+    const n = manuscriptStats(html).words;
+    const prev = wordsRef.current[active.id];
+    wordsRef.current[active.id] = n;
+    if (source !== 'user' || !editable || suppressCount.current) {
+      suppressCount.current = false;
+      return;
+    }
+    const d = n - (prev ?? n);
+    if (d > 0 && d <= 300) addWords(user, d);
+  };
+  const quietly = (fn) => {
+    suppressCount.current = true;
+    fn();
+    setTimeout(() => (suppressCount.current = false), 400);
+  };
 
   useEffect(() => {
     if (active) setLiveContent(active.content || '');
@@ -104,9 +160,9 @@ export default function Workspace({ inbox = false }) {
   const togglePanel = (id) => setPanel((p) => (p === id ? null : id));
 
   return (
-    <div className="flex h-[100dvh] flex-col bg-paper">
+    <div className={`flex h-[100dvh] flex-col bg-paper ${focus ? 'focus-mode' : ''}`}>
       {/* Top bar */}
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-rule bg-surface px-3 sm:px-4">
+      <header className={`flex h-14 shrink-0 items-center gap-3 border-b border-rule bg-surface px-3 sm:px-4 ${focus ? 'hidden' : ''}`}>
         <button className="icon-btn lg:hidden" onClick={() => setDrawer(true)} aria-label="Projects">
           <Menu className="h-5 w-5" />
         </button>
@@ -142,7 +198,7 @@ export default function Workspace({ inbox = false }) {
         {/* Projects rail */}
         {drawer && <div className="fixed inset-0 z-30 bg-ink/30 lg:hidden" onClick={() => setDrawer(false)} />}
         <aside
-          className={`fixed inset-y-0 left-0 z-40 flex w-72 flex-col border-r border-rule bg-surface transition-transform lg:static lg:z-0 lg:w-64 lg:translate-x-0 ${drawer ? 'translate-x-0' : '-translate-x-full'}`}
+          className={`fixed inset-y-0 left-0 z-40 flex w-72 flex-col border-r border-rule bg-surface transition-transform lg:static lg:z-0 lg:w-64 lg:translate-x-0 ${drawer ? 'translate-x-0' : '-translate-x-full'} ${focus ? 'lg:hidden' : ''}`}
         >
           <Link
             to="/workspace/inbox"
@@ -217,13 +273,43 @@ export default function Workspace({ inbox = false }) {
           {active && active.archived && (
             <p className="flex items-center gap-2 border-b border-rule bg-mark/30 px-6 py-2 text-xs text-ink-2"><Archive className="h-3.5 w-3.5" /> Archived — hidden from your list and from Explore. Unarchive it from the ⋯ menu.</p>
           )}
-          {active && (
+          {active && view === 'board' && pmode === 'stories' && (
+            <div className="flex h-full min-h-0 flex-col">
+              <div className="flex flex-wrap items-center gap-3 border-b border-rule bg-paper px-4 py-3 sm:px-8">
+                <p className="font-serif text-2xl">{active.title}</p>
+                <ViewToggle view={view} onChange={setView} />
+              </div>
+              <div className="min-h-0 flex-1">
+                <SceneBoard
+                  project={active}
+                  user={user}
+                  editable={editable}
+                  characters={(active.wiki || []).filter((w) => w.kind === 'character').map((w) => w.name)}
+                  onOpenScene={(title) => {
+                    pendingScene.current = title;
+                    setView('write');
+                  }}
+                />
+              </div>
+            </div>
+          )}
+          {active && (view === 'write' || pmode !== 'stories') && (
             <CollaborativeEditor
               key={`${active.id}:${editable}:${pmode}`}
               mode={pmode}
               references={active.references || []}
               citationStyle={active.citationStyle || 'apa'}
               onCite={() => setPanel('references')}
+              mentionables={pmode === 'stories' ? active.wiki || [] : null}
+              onCreateMention={async (name) => {
+                const e = newEntry(name);
+                await updateProject(user, active.id, { wiki: [...(active.wiki || []), e] });
+                return e;
+              }}
+              onMentionClick={(id) => {
+                setWikiFocus(id);
+                setPanel('wiki');
+              }}
               readOnly={!editable}
               canCommentHere={canComment(active, user.uid)}
               roleLabel={ROLES[myRole]?.label.toLowerCase()}
@@ -239,23 +325,23 @@ export default function Workspace({ inbox = false }) {
               initialContent={active.content || ''}
               title={active.title}
               placeholder={MODES[modeOfProject(active)].copy.editorPlaceholder}
-              onContentChange={setLiveContent}
+              onContentChange={onLive}
               showComments={panel === 'comments'}
               onToggleComments={() => togglePanel('comments')}
               toolbarSlot={
-                editable ? (
-                  <>
-                    <MetaControls project={active} onChange={setMeta} />
-                    <Dictation onText={(t) => editorRef.current?.insertText(t)} />
-                  </>
-                ) : null
+                <>
+                  {pmode === 'stories' && <ViewToggle view={view} onChange={setView} />}
+                  {editable && <MetaControls project={active} onChange={setMeta} />}
+                  {editable && <Dictation onText={(t) => editorRef.current?.insertText(t)} />}
+                  {editable && <WritingGoals user={user} focus={focus} onFocus={setFocus} />}
+                </>
               }
             />
           )}
         </main>
 
         {/* Right panel */}
-        {active && panel && panel !== 'comments' && (
+        {active && panel && panel !== 'comments' && !focus && PANELS.some((p) => p.id === panel) && (
           <aside className="flex w-full max-w-[22rem] shrink-0 flex-col border-l border-rule bg-surface max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-40 max-lg:shadow-lift">
             <div className="flex h-12 items-center justify-between border-b border-rule px-4">
               <p className="text-sm font-medium">{PANELS.find((p) => p.id === panel)?.label}</p>
@@ -266,7 +352,7 @@ export default function Workspace({ inbox = false }) {
                 <AssistantPanel
                   mode={pmode}
                   content={liveContent}
-                  onInsert={(html) => (editable ? editorRef.current?.insertHtml(html) : toast('You have read-only access to this draft.'))}
+                  onInsert={(html) => (editable ? quietly(() => editorRef.current?.insertHtml(html)) : toast('You have read-only access to this draft.'))}
                   onCitePaper={
                     editable && pmode === 'research'
                       ? async (paper) => {
@@ -280,6 +366,16 @@ export default function Workspace({ inbox = false }) {
                   }
                 />
               )}
+              {panel === 'wiki' && (
+                <WikiPanel
+                  project={active}
+                  user={user}
+                  editable={editable}
+                  content={liveContent}
+                  focusId={wikiFocus}
+                  onInsertMention={(entry) => (view === 'write' ? editorRef.current?.insertMention(entry) : toast('Switch to Write to mention it in the draft'))}
+                />
+              )}
               {panel === 'references' && (
                 <ReferencesPanel
                   project={active}
@@ -288,7 +384,7 @@ export default function Workspace({ inbox = false }) {
                   citedOrder={citedOrder}
                   onCite={(ids) => editorRef.current?.insertCitation(ids)}
                   onUpdateBibliography={() => {
-                    if (editorRef.current?.updateBibliography()) toast.success('Bibliography updated under “References”');
+                    quietly(() => editorRef.current?.updateBibliography() && toast.success('Bibliography updated under “References”'));
                   }}
                 />
               )}
@@ -300,7 +396,7 @@ export default function Workspace({ inbox = false }) {
                   title={active.title}
                   editable={editable}
                   stories={modeOfProject(active) === 'stories'}
-                  onRestore={(html) => editorRef.current?.replaceHtml(html)}
+                  onRestore={(html) => quietly(() => editorRef.current?.replaceHtml(html))}
                 />
               )}
               {panel === 'chat' && <ChatPanel project={active} user={user} />}
@@ -432,5 +528,17 @@ function Splash() {
     <div className="flex min-h-screen items-center justify-center bg-paper">
       <LogoMark className="h-10 w-10 animate-pulse" />
     </div>
+  );
+}
+
+function ViewToggle({ view, onChange }) {
+  return (
+    <span className="inline-flex rounded-full border border-rule bg-surface p-0.5 text-xs" role="group" aria-label="View">
+      {[['write', PenLine, 'Write'], ['board', LayoutGrid, 'Board']].map(([id, Icon, label]) => (
+        <button key={id} onClick={() => onChange(id)} aria-pressed={view === id} className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 ${view === id ? 'bg-ink text-paper' : 'text-ink-2'}`}>
+          <Icon className="h-3 w-3" /> {label}
+        </button>
+      ))}
+    </span>
   );
 }
