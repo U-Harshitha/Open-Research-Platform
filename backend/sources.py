@@ -38,15 +38,15 @@ WORK_FIELDS = (
 )
 
 
-def _fetch(url: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    res = requests.get(url, params=params or {}, headers=HEADERS, timeout=TIMEOUT)
+def _fetch(url: str, params: Optional[Dict[str, Any]] = None, timeout: float = TIMEOUT) -> Dict[str, Any]:
+    res = requests.get(url, params=params or {}, headers=HEADERS, timeout=timeout)
     res.raise_for_status()
     return res.json()
 
 
-def _get(url: str, params: Optional[Dict[str, Any]] = None, ttl: float = 6 * 3600) -> Dict[str, Any]:
+def _get(url: str, params: Optional[Dict[str, Any]] = None, ttl: float = 6 * 3600, timeout: float = TIMEOUT) -> Dict[str, Any]:
     """Cached GET for keyless sources (Open Library, Gutendex, Datamuse)."""
-    return cached(url, params, ttl, lambda: _fetch(url, params))
+    return cached(url, params, ttl, lambda: _fetch(url, params, timeout))
 
 
 def _fail(e: Exception, what: str):
@@ -329,7 +329,8 @@ def stories_classics():
     if request.args.get('topic'):
         params['topic'] = request.args['topic']
     try:
-        data = _get(f"{GUTENDEX_URL}/books", params)
+        # Gutendex redirects /books to /books/ slowly (or not at all), and is slow itself.
+        data = _get(f"{GUTENDEX_URL}/books/", params, timeout=40)
         results = []
         for b in data.get('results', [])[:12]:
             formats = b.get('formats') or {}

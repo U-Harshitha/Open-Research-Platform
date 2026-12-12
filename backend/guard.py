@@ -141,8 +141,14 @@ _hits_lock = threading.Lock()
 
 
 def client_ip() -> str:
-    # Render's proxy appends the real client address as the LAST entry; earlier
-    # entries can be set by the client, so they're not trusted.
+    # Render serves through Cloudflare, which sets CF-Connecting-IP to the
+    # visitor's address (overwriting anything the visitor sends). Without it,
+    # fall back to the LAST X-Forwarded-For entry, added by the nearest proxy;
+    # earlier entries can be set by the client, so they're not trusted.
+    if request.headers.get('CF-Ray'):
+        cf = (request.headers.get('CF-Connecting-IP') or request.headers.get('True-Client-IP') or '').strip()
+        if cf:
+            return cf
     fwd = [p.strip() for p in request.headers.get('X-Forwarded-For', '').split(',') if p.strip()]
     return (fwd[-1] if fwd else request.remote_addr) or 'unknown'
 
