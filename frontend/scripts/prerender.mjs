@@ -24,17 +24,25 @@ const template = readFileSync(join(dist, 'index.html'), 'utf8');
 const esc = (s = '') => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const ogImage = (name) => (existsSync(join(here, '..', 'public', 'og', `${name}.jpg`)) ? `${root}og/${name}.jpg` : `${root}og/research.jpg`);
 
+// Public URLs carry no trailing slash: the portfolio proxy only serves
+// /research/explore, not /research/explore/.
+const urlFor = (path) => `${root}${path}`.replace(/\/$/, '');
+
 function page({ path, title, description, image, type = 'website' }) {
-  const url = `${root}${path}`;
+  const url = urlFor(path);
+  // The home page file is also what the server sends for every other route
+  // (before the app takes over), so it must not claim one canonical address;
+  // the app sets canonical and og:url for each route itself.
+  const fallback = !path;
   const tags = [
     `<title>${esc(title)}</title>`,
     `<meta name="description" content="${esc(description)}" />`,
-    `<link rel="canonical" href="${esc(url)}" />`,
+    ...(fallback ? [] : [`<link rel="canonical" href="${esc(url)}" />`]),
     `<meta property="og:type" content="${type}" />`,
     `<meta property="og:site_name" content="Open Research Nexus" />`,
     `<meta property="og:title" content="${esc(title)}" />`,
     `<meta property="og:description" content="${esc(description)}" />`,
-    `<meta property="og:url" content="${esc(url)}" />`,
+    ...(fallback ? [] : [`<meta property="og:url" content="${esc(url)}" />`]),
     `<meta property="og:image" content="${esc(image)}" />`,
     `<meta property="og:image:width" content="1200" />`,
     `<meta property="og:image:height" content="630" />`,
@@ -72,5 +80,5 @@ writeFileSync(
   join(dist, 'sitemap.xml'),
   `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.map((u) => `  <url><loc>${esc(u)}</loc></url>`).join('\n')}\n</urlset>\n`
 );
-writeFileSync(join(dist, 'robots.txt'), `User-agent: *\nAllow: /\nDisallow: ${base}workspace\nDisallow: ${base}og-card/\nSitemap: ${root}sitemap.xml\n`);
+writeFileSync(join(dist, 'robots.txt'), `User-agent: *\nAllow: /\nDisallow: ${base}workspace\nDisallow: ${base}join/\nDisallow: ${base}og-card/\nSitemap: ${root}sitemap.xml\n`);
 console.log(`prerender: ${urls.length} pages, sitemap.xml, robots.txt → ${dist}`);
