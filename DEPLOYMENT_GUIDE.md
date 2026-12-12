@@ -11,6 +11,28 @@ harshitha-upadhyayula.vercel.app/research  ──(Vercel rewrite)──►  open
 Firebase (research-e9734): Auth, Firestore, Storage — called directly from the browser.
 ```
 
+## Launch checklist
+
+Things only the Firebase/GitHub account owner can do. Without the first two, the live site
+falls back to saving projects in the browser and Google sign-in fails.
+
+1. **Publish the Firestore rules and indexes** (§3 below). Check: create a project while signed
+   in — the editor should say “Saved …”, not “Saved in this browser”.
+2. **Authorized domains**: Firebase → Authentication → Settings → Authorized domains → add
+   `harshitha-upadhyayula.vercel.app` and `open-research-nexus.onrender.com`.
+3. **Sign-in methods**: Google and Email/Password on; Anonymous on if guests should get real accounts.
+4. **Optional — publish rules automatically.** In Google Cloud → IAM → Service accounts (project
+   `research-e9734`) create an account with the roles *Firebase Rules Admin* and
+   *Cloud Datastore Index Admin*, create a JSON key, and paste the whole file into GitHub →
+   repository → Settings → Secrets and variables → Actions → New secret named
+   `FIREBASE_SERVICE_ACCOUNT`. From then on every merge to `main` tests the rules and publishes
+   them (`.github/workflows/ci.yml`). Delete the downloaded key file afterwards.
+5. After merging, wait for both Render deploys to finish, then open
+   `https://harshitha-upadhyayula.vercel.app/research` and sign in.
+
+Every pull request runs CI: frontend build (with prerendering), a backend start-up check and the
+55 security-rule tests.
+
 ## 1. Two free API keys
 - **Groq** (drafting, review, summaries): <https://console.groq.com/keys>. No card needed.
 - **OpenAlex** (real papers for Find): create an account at <https://openalex.org>, then copy the key
@@ -90,6 +112,8 @@ Check a card with <https://www.opengraph.xyz> or LinkedIn's Post Inspector.
 - `https://open-research-nexus-api.onrender.com/api/health` → `"provider": "groq"`
 - `https://open-research-nexus.onrender.com/research/` → the site
 - `https://harshitha-upadhyayula.vercel.app/research` → the same site, through the portfolio
+  (use the address without a trailing slash: the portfolio's proxy doesn't serve `/research/`,
+  so links, canonical URLs and the sitemap all use the slash-free form)
 
 ## Environment variables
 
