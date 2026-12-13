@@ -93,7 +93,7 @@ html.mode-switching body * {
     @apply inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50;
   }
   .btn-primary {
-    @apply btn bg-ink text-paper hover:bg-accent-strong;
+    @apply btn bg-accent text-paper hover:bg-accent-strong;
   }
   .btn-accent {
     @apply btn bg-accent text-white hover:bg-accent-strong;
