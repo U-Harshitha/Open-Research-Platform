@@ -8,21 +8,22 @@
    yellow used only for annotation, and a vermilion signal for "open call".
 --------------------------------------------------------------------------- */
 :root {
-  --paper: 247 245 240;
-  --surface: 255 255 255;
-  --sunken: 239 236 228;
-  --ink: 24 27 33;
-  --ink-2: 72 77 88;
-  --ink-3: 118 122 132;
-  --rule: 226 221 210;
-  --accent: 36 60 143;
-  --accent-strong: 26 45 112;
-  --accent-soft: 232 236 248;
-  --mark: 246 222 120;
+  /* Harshitha's brand: cream, dusty rose, honey, navy, burgundy */
+  --paper: 246 238 228;
+  --surface: 255 251 246;
+  --sunken: 236 225 211;
+  --ink: 30 42 71;
+  --ink-2: 91 98 117;
+  --ink-3: 130 133 148;
+  --rule: 226 213 196;
+  --accent: 123 45 59;
+  --accent-strong: 98 33 45;
+  --accent-soft: 242 226 222;
+  --mark: 236 200 126;
   --signal: 194 65 12;
   --signal-soft: 252 236 226;
   --chart: 59 85 171; /* #3B55AB — validated for data marks on white */
-  --font-display: 'Newsreader';
+  --font-display: 'Cormorant Garamond';
   --font-reading: 'Newsreader';
   --grain: none;
 }
@@ -203,7 +204,7 @@ html.mode-switching body * {
   background: rgb(var(--paper) / 0.92);
   backdrop-filter: blur(8px);
   padding: 8px 16px;
-  font-family: 'IBM Plex Sans', system-ui, sans-serif;
+  font-family: 'Inter', system-ui, sans-serif;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
@@ -262,7 +263,7 @@ html.mode-switching body * {
   margin: 2rem 0 0.6rem;
 }
 .manuscript .ql-editor h3 {
-  font-family: 'IBM Plex Sans', system-ui, sans-serif;
+  font-family: 'Inter', system-ui, sans-serif;
   font-size: 0.8rem;
   font-weight: 600;
   letter-spacing: 0.08em;
@@ -306,7 +307,7 @@ html.mode-switching body * {
 }
 .ql-cite {
   color: rgb(var(--accent));
-  font-family: 'IBM Plex Sans', system-ui, sans-serif;
+  font-family: 'Inter', system-ui, sans-serif;
   font-size: 0.82em;
   padding: 0 0.1em;
   border-radius: 3px;
@@ -337,7 +338,7 @@ html.mode-switching body * {
 .ql-table-block table {
   width: 100%;
   border-collapse: collapse;
-  font-family: 'IBM Plex Sans', system-ui, sans-serif;
+  font-family: 'Inter', system-ui, sans-serif;
   font-size: 0.85rem;
   line-height: 1.4;
 }
@@ -352,7 +353,7 @@ html.mode-switching body * {
 .ql-table-block tr:first-child th { border-top: 1.5px solid rgb(var(--ink)); }
 .ql-table-block figcaption,
 .ql-figure-block figcaption {
-  font-family: 'IBM Plex Sans', system-ui, sans-serif;
+  font-family: 'Inter', system-ui, sans-serif;
   font-size: 0.82rem;
   line-height: 1.45;
   color: rgb(var(--ink-2));
