@@ -8,14 +8,15 @@
    yellow used only for annotation, and a vermilion signal for "open call".
 --------------------------------------------------------------------------- */
 :root {
-  /* Harshitha's brand: cream, dusty rose, honey, navy, burgundy */
-  --paper: 246 238 228;
-  --surface: 255 251 246;
-  --sunken: 236 225 211;
+  /* Harshitha's brand: cream, dusty rose, honey, navy, burgundy.
+     Research is the library: pale cream paper, navy ink, burgundy accent. */
+  --paper: 249 246 240;
+  --surface: 255 255 252;
+  --sunken: 239 234 225;
   --ink: 30 42 71;
   --ink-2: 91 98 117;
   --ink-3: 130 133 148;
-  --rule: 226 213 196;
+  --rule: 226 219 207;
   --accent: 123 45 59;
   --accent-strong: 98 33 45;
   --accent-soft: 242 226 222;
@@ -28,22 +29,23 @@
   --grain: none;
 }
 
-/* Stories mode — warmer, more artistic. Same components, different ink. */
+/* Stories mode: the dusty-rose evening. Blush paper, burgundy-plum ink,
+   honey highlights. Same components, clearly a different room from Research. */
 :root[data-mode='stories'] {
-  --paper: 251 243 230;
-  --surface: 255 252 246;
-  --sunken: 244 232 214;
-  --ink: 43 30 45;
-  --ink-2: 92 74 94;
-  --ink-3: 141 124 142;
-  --rule: 234 219 197;
-  --accent: 210 73 42;
-  --accent-strong: 168 52 26;
-  --accent-soft: 251 227 214;
-  --mark: 255 211 107;
-  --signal: 107 79 168;
-  --signal-soft: 238 231 250;
-  --chart: 210 73 42; /* #D2492A — validated on the stories surface */
+  --paper: 242 224 220;
+  --surface: 250 239 236;
+  --sunken: 232 207 202;
+  --ink: 58 28 38;
+  --ink-2: 107 70 80;
+  --ink-3: 146 112 119;
+  --rule: 224 196 190;
+  --accent: 123 45 59;
+  --accent-strong: 96 32 44;
+  --accent-soft: 238 210 206;
+  --mark: 236 196 112;
+  --signal: 30 42 71;
+  --signal-soft: 224 228 239;
+  --chart: 123 45 59; /* #7B2D3B, burgundy on the blush surface */
   --font-display: 'Fraunces';
   --font-reading: 'Newsreader';
   --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .25 0 0 0 0 .2 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
